@@ -1,7 +1,10 @@
 appsettings.json
+*appsettings*
 appsettings.Development.json
 appsettings.production.json
 *.db
+*.db-shm
+*.db-wal
 /loggingway.db-shm
 /loggingway.db-wal
 ## Ignore Visual Studio temporary files, build results, and

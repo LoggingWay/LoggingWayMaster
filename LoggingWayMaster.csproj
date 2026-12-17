@@ -7,9 +7,14 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Grpc.AspNetCore" Version="2.64.0" />
-    <PackageReference Include="Lumina" Version="7.3.0" />
-    <PackageReference Include="Lumina.Excel" Version="7.4.3" />
+    <PackageReference Include="EFCore.NamingConventions" Version="10.0.1" />
+    <PackageReference Include="Google.Protobuf" Version="3.37.0" />
+    <PackageReference Include="Grpc.Tools" Version="2.86.0">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="Lumina" Version="7.7.2" />
+    <PackageReference Include="Lumina.Excel" Version="7.5.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.5" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.5">
       <PrivateAssets>all</PrivateAssets>
@@ -17,9 +22,12 @@
     </PackageReference>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.5" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.1" />
+    <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="2.1.14" />
   </ItemGroup>
-	<ItemGroup>
-		<Protobuf Include="Proto/combat_events.proto" GrpcServices="Server" />
-	</ItemGroup>
+
+  <ItemGroup>
+    <!-- Messages only: they are the wire format for encounters and the JSON DTOs (proto3 JSON mapping) the plugin parses -->
+    <Protobuf Include="Proto/combat_events.proto" GrpcServices="None" />
+  </ItemGroup>
 
 </Project>

@@ -1,51 +1,42 @@
-using LoggingWayMaster.Services;
-using LoggingWayMaster.Services.LoggingWayMaster.Services;
-using LoggingWayMaster.Stores;
+using LoggingWayMaster.Api;
+using LoggingWayMaster.Auth;
+using LoggingWayMaster.Data;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.EntityFrameworkCore;
+using System.Text.Json;
 
-namespace LoggingWayMaster
+namespace LoggingWayMaster;
+
+public class Program
 {
-    public class Program
+    public static void Main(string[] args)
     {
-        public static void Main(string[] args)
-        {
-            var builder = WebApplication.CreateBuilder(args);
-            //Services+Singleton
-            builder.Services.AddGrpc();
-            builder.Services.AddSingleton<OAuthStateStore>();
-            builder.Services.AddSingleton<SessionStore>();
-            builder.Services.AddSingleton<JobResultStore>();
-            builder.Services.AddHttpClient<XivAuthClient>();
-            builder.Services.AddSingleton<EncounterIngestQueue>();
-            //Lumina
-            var lumina = new Lumina.GameData(builder.Configuration.GetRequiredSection("Lumina")["GameDataPath"]);
-            builder.Services.AddSingleton(lumina);
+        var builder = WebApplication.CreateBuilder(args);
 
-            
-            //Hosted Services(things that run continously in the background like the IngestWorker)
-            builder.Services.AddHostedService<EncounterIngestWorker>();
-            builder.Services.AddHostedService<LeaderboardRefreshService>();//should have named it worker but whatever
-            builder.Services.AddHostedService<StatePurger>();
+        builder.Services.AddLoggingwayDatabase(builder.Configuration);
+        builder.Services.AddMemoryCache();
+        // Game sheets (actions, statuses, worlds, duties...) to resolve the ids the plugin sends
+        builder.Services.AddSingleton(new Lumina.GameData(builder.Configuration.GetRequiredSection("Lumina")["GameDataPath"]));
+        builder.Services.AddHttpClient<XivAuthClient>();
+        builder.Services.AddScoped<SessionService>();
+        builder.Services.AddAuthentication(BearerAuthHandler.SchemeName)
+            .AddScheme<AuthenticationSchemeOptions, BearerAuthHandler>(BearerAuthHandler.SchemeName, null);
+        builder.Services.AddAuthorization();
+        // Plain JSON bodies (auth requests, token and error responses) are snake_case, proto replies use the proto3 JSON mapping
+        builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower);
 
-            //SQLite entities
-            builder.Services.AddDbContextFactory<LoggingwayDbContext>(options =>
-    options.UseSqlite(builder.Configuration.GetConnectionString("LoggingwaySQ"))
-        );
-            //PGSQL Entities, for scaling/separation purposes
-            //builder.Services.AddDbContextFactory<LoggingwayDbContext>(options =>
-            //options.UseNpgsql(builder.Configuration.GetConnectionString("LoggingwayPG")));
+        var app = builder.Build();
 
-            var app = builder.Build();
+        using (var scope = app.Services.CreateScope())
+            scope.ServiceProvider.GetRequiredService<LoggingwayDbContext>().Database.Migrate();
 
-            //Run migration from in-app to make sure DB state is synced with app state
-            using (var scope = app.Services.CreateScope())
-            {
-                var db = scope.ServiceProvider.GetRequiredService<LoggingwayDbContext>();
-                db.Database.Migrate();
-            }
-            app.MapGrpcService<LoggingWayService>();
+        app.UseAuthentication();
+        app.UseAuthorization();
 
-            app.Run();
-        }
+        var api = app.MapGroup("api/v1");
+        api.MapAuthEndpoints();
+        api.MapEncounterEndpoints();
+
+        app.Run();
     }
 }

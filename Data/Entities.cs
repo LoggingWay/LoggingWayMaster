@@ -1,0 +1,74 @@
+namespace LoggingWayMaster.Data;
+
+public class User
+{
+    public Guid Id { get; set; } // XivAuth user id
+    public bool Banned { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    public List<Character> Characters { get; set; } = [];
+}
+
+public class Character
+{
+    public long Id { get; set; }
+    public string XivAuthKey { get; set; } = null!;
+    // Null once the owner no longer has the character on XivAuth, the row stays so past stats keep their link
+    public Guid? UserId { get; set; }
+    public string Name { get; set; } = null!;
+    public string HomeWorld { get; set; } = null!;
+    public string DataCenter { get; set; } = null!;
+    public string LodestoneId { get; set; } = null!;
+    public string? AvatarUrl { get; set; }
+    public string? PortraitUrl { get; set; }
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+
+    public User? User { get; set; }
+}
+
+public class Session
+{
+    public long Id { get; set; }
+    public Guid UserId { get; set; }
+    // Only SHA-256 hashes are stored, the raw tokens are only ever known by the client
+    public string AccessTokenHash { get; set; } = null!;
+    public DateTime AccessExpiresAt { get; set; }
+    public string RefreshTokenHash { get; set; } = null!;
+    public DateTime RefreshExpiresAt { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    public User User { get; set; } = null!;
+}
+
+public class Encounter
+{
+    public long Id { get; set; }
+    public Guid UploadedBy { get; set; }
+    public int CfcId { get; set; }
+    public DateTime UploadedAt { get; set; } = DateTime.UtcNow;
+    // Raw NewEncounterRequest as sent by the plugin, kept so encounters can be reprocessed later
+    public byte[] Payload { get; set; } = null!;
+
+    public User Uploader { get; set; } = null!;
+    public List<EncounterPlayerStat> PlayerStats { get; set; } = [];
+}
+
+public class EncounterPlayerStat
+{
+    public long Id { get; set; }
+    public long EncounterId { get; set; }
+    public long? CharacterId { get; set; }
+    public string PlayerName { get; set; } = null!;
+    public int JobId { get; set; }
+    public long TotalDamage { get; set; }
+    public long TotalHealing { get; set; }
+    public long TotalHits { get; set; }
+    public long TotalCrits { get; set; }
+    public long TotalDirectHits { get; set; }
+    public double DurationSeconds { get; set; }
+    // Null when the player could not be baselined (see Encounters/PScore), such parses are not ranked
+    public double? PScore { get; set; }
+
+    public Encounter Encounter { get; set; } = null!;
+    public Character? Character { get; set; }
+}
