@@ -1,4 +1,4 @@
-using LoggingWayPlugin.Proto;
+﻿using LoggingWay.Contracts;
 using Lumina;
 
 namespace LoggingWayMaster.Encounters;
@@ -132,59 +132,59 @@ public static class PScore
     private static readonly HashSet<uint> PhysicalRanged = [5, 23, 31, 38];
     private static readonly HashSet<uint> Tanks = [1, 3, 19, 21, 32, 37];
 
-    // Score of every player that could be baselined, by game object id
-    public static Dictionary<ulong, double> Compute(IReadOnlyList<CombatEvent> events, double durationSeconds, GameData gameData)
+    // Null when the player cannot be baselined: unknown job or level, or no hit landed unmedicated and without weakness.
+    // Only the player's own hits count, pets have their own stats
+    public static double? Compute(EncounterUpload upload, double durationSeconds, GameData gameData)
     {
-        var classJobs = gameData.GetExcelSheet<Lumina.Excel.Sheets.ClassJob>();
-        var players = new Dictionary<ulong, PlayerEnterCombat>();
-        var jobModifiers = new Dictionary<ulong, int>();
-        var baselines = new Dictionary<ulong, double>();
-        foreach (var e in events)
+        var player = upload.Player;
+        if (player.Level is 0 or > 100 || !gameData.GetExcelSheet<Lumina.Excel.Sheets.ClassJob>()!.TryGetRow(player.ClassJob, out var classJob)
+            || PrimaryStatModifier(classJob) is not (> 0 and var jobModifier))
+            return null;
+
+        // Stats in effect at each of the player's scorable hits, they change with food, potions and level sync
+        var hits = new List<(Damage Hit, Stats Stats)>();
+        var stats = player.Stats;
+        foreach (var e in upload.Events)
         {
-            switch (e.EventDataCase)
-            {
-                case CombatEvent.EventDataOneofCase.PlayerJoin when e.PlayerJoin.Level is > 0 and <= 100
-                    && classJobs.TryGetRow(e.PlayerJoin.JobId, out var classJob) && PrimaryStatModifier(classJob) is > 0 and var jobModifier:
-                    if (players.TryAdd(e.Source.GameobjectId, e.PlayerJoin))
-                        jobModifiers[e.Source.GameobjectId] = jobModifier;
-                    break;
-                case CombatEvent.EventDataOneofCase.DamageTaken when HasSnapshots(e) && players.TryGetValue(e.Source.GameobjectId, out var player):
-                    var statuses = e.SourceSnapshot.StatusEffects.Select(s => s.Id).ToHashSet();
-                    if (!statuses.Contains(Medicated) && !statuses.Contains(Weakness) && !statuses.Contains(BrinkOfDeath))
-                        baselines[e.Source.GameobjectId] = CharacterMultiplier(player, jobModifiers[e.Source.GameobjectId], e.LocalSnapshot);
-                    break;
-            }
+            if (e is StatsChanged changed)
+                stats = changed.Stats;
+            else if (e is Damage { SourceStatuses: not null } d && d.Source == player.EntityId && !d.Flags.HasFlag(HitFlags.Miss))
+                hits.Add((d, stats));
         }
 
-        var actions = gameData.GetExcelSheet<Lumina.Excel.Sheets.Action>();
-        var potencies = baselines.Keys.ToDictionary(id => id, _ => 0.0);
-        foreach (var e in events)
+        double? baseline = null;
+        foreach (var (hit, hitStats) in hits)
         {
-            if (e.EventDataCase != CombatEvent.EventDataOneofCase.DamageTaken || !HasSnapshots(e) || !baselines.TryGetValue(e.Source.GameobjectId, out var baseline))
-                continue;
-            if (!actions.TryGetRow(e.DamageTaken.ActionId, out var action))
+            if (!hit.SourceStatuses!.Any(s => s.StatusId is Medicated or Weakness or BrinkOfDeath))
+                baseline = CharacterMultiplier(player, jobModifier, hitStats);
+        }
+        if (baseline is null)
+            return null;
+
+        var actions = gameData.GetExcelSheet<Lumina.Excel.Sheets.Action>()!;
+        var mod = LevelModifiers[player.Level - 1];
+        var total = 0.0;
+        foreach (var (hit, hitStats) in hits)
+        {
+            if (!actions.TryGetRow(hit.ActionId, out var action))
                 continue;
 
-            var player = players[e.Source.GameobjectId];
-            var hit = e.DamageTaken;
-            var stats = e.LocalSnapshot;
-            var mod = LevelModifiers[player.Level - 1];
-            var characterMultiplier = CharacterMultiplier(player, jobModifiers[e.Source.GameobjectId], stats);
-            var determination = 1.0 + Math.Floor(140d * (stats.Determination - mod.Main) / mod.Div) / 1000d;
-            var critical = Math.Floor(200d * (stats.CriticalHit - mod.Sub) / mod.Div + 1400) / 1000d;
+            var characterMultiplier = CharacterMultiplier(player, jobModifier, hitStats);
+            var determination = 1.0 + Math.Floor(140d * (hitStats.Determination - mod.Main) / mod.Div) / 1000d;
+            var critical = Math.Floor(200d * (hitStats.CriticalHit - mod.Sub) / mod.Div + 1400) / 1000d;
 
             // Damage buffs on the attacker and damage taken debuffs on the target. Whatever the player applied themselves is
             // part of their performance (internal), what came from others is divided out (external)
-            var sourceStatuses = e.SourceSnapshot.StatusEffects;
-            var targetStatuses = e.TargetSnapshot?.StatusEffects ?? [];
+            var sourceStatuses = hit.SourceStatuses!;
+            var targetStatuses = hit.TargetStatuses ?? [];
             double internalPhysical = 1.0, internalMagical = 1.0, externalPhysical = 1.0, externalMagical = 1.0;
-            void ApplyModifiers(IEnumerable<StatusEffectSnapshot> statuses, Dictionary<uint, Buff> modifiers)
+            void ApplyModifiers(IEnumerable<StatusRef> statuses, Dictionary<uint, Buff> modifiers)
             {
                 foreach (var status in statuses)
                 {
-                    if (!modifiers.TryGetValue(status.Id, out var buff))
+                    if (!modifiers.TryGetValue(status.StatusId, out var buff))
                         continue;
-                    if (status.SourceId == player.GameobjectId)
+                    if (status.Source == player.EntityId)
                     {
                         internalPhysical *= buff.Physical;
                         internalMagical *= buff.Magical;
@@ -200,10 +200,10 @@ public static class PScore
             ApplyModifiers(targetStatuses, Debuffs);
 
             var name = action.Name.ExtractText();
-            var innerRelease = name is "Fell Cleave" or "Decimate" && sourceStatuses.Any(s => s.Id == InnerRelease);
+            var innerRelease = name is "Fell Cleave" or "Decimate" && sourceStatuses.Any(s => s.StatusId == InnerRelease);
 
             // Crit and direct hit rate buffs turn into flat damage on guaranteed crits / direct hits
-            var rateStatuses = sourceStatuses.Concat(targetStatuses).Select(s => s.Id).ToHashSet();
+            var rateStatuses = sourceStatuses.Concat(targetStatuses).Select(s => s.StatusId).ToHashSet();
             var localBuffs = 1.0;
             if (innerRelease || GuaranteedCriticalHit.Contains(name))
             {
@@ -223,7 +223,7 @@ public static class PScore
 
             var magic = hit.DamageType == DamageType.Magic;
             var typedBuffs = magic ? externalMagical * internalMagical : externalPhysical * internalPhysical;
-            var multiplier = localBuffs * typedBuffs * characterMultiplier * determination * (hit.DirectHit ? 1.25 : 1.0) * (hit.Crit ? critical : 1.0);
+            var multiplier = localBuffs * typedBuffs * characterMultiplier * determination * (hit.Flags.HasFlag(HitFlags.DirectHit) ? 1.25 : 1.0) * (hit.Flags.HasFlag(HitFlags.Critical) ? critical : 1.0);
             double potency = (uint)Math.Round(hit.Amount / multiplier);
             var rawPotency = potency;
             if (Thresholds.TryGetValue(name, out var known))
@@ -231,9 +231,10 @@ public static class PScore
 
             if (name == "Flare")
             {
-                if (hit.MainTarget && potency is 235 or 260)
+                var mainTarget = hit.Flags.HasFlag(HitFlags.MainTarget);
+                if (mainTarget && potency is 235 or 260)
                     potency = 240;
-                else if (!hit.MainTarget && potency == 240)
+                else if (!mainTarget && potency == 240)
                     potency = rawPotency < 240 ? 235 : 268;
             }
 
@@ -241,13 +242,11 @@ public static class PScore
             if (GuaranteedCriticalHit.Contains(name)) potency *= 1.6;
             if (GuaranteedDirectHit.Contains(name)) potency *= 1.25;
 
-            potencies[e.Source.GameobjectId] += Math.Round(1000.0 * potency * (magic ? internalMagical : internalPhysical) * characterMultiplier / baseline) / 1000d;
+            total += Math.Round(1000.0 * potency * (magic ? internalMagical : internalPhysical) * characterMultiplier / baseline.Value) / 1000d;
         }
 
-        return potencies.ToDictionary(p => p.Key, p => durationSeconds > 0 ? 2.5 * p.Value / durationSeconds : 0);
+        return durationSeconds > 0 ? 2.5 * total / durationSeconds : 0;
     }
-
-    private static bool HasSnapshots(CombatEvent e) => e.SourceSnapshot is not null && e.LocalSnapshot is not null;
 
     // Job attribute modifier of the job's main stat, the one attack power is derived from. 0 when the job has none
     private static int PrimaryStatModifier(Lumina.Excel.Sheets.ClassJob classJob) => classJob.PrimaryStat switch
@@ -261,17 +260,17 @@ public static class PScore
 
     // Job traits, tenacity, attack power and weapon damage, following the AkhMorning damage formula
     // (https://www.akhmorning.com/allagan-studies/how-to-be-a-math-wizard/shadowbringers/damage-and-healing/)
-    private static double CharacterMultiplier(PlayerEnterCombat player, int jobModifier, LocalPlayerSnapshot stats)
+    private static double CharacterMultiplier(LocalPlayer player, int jobModifier, Stats stats)
     {
         var mod = LevelModifiers[player.Level - 1];
         var level = (int)player.Level;
-        var tank = Tanks.Contains(player.JobId);
+        var tank = Tanks.Contains(player.ClassJob);
         var levelAttack = tank ? (level - 90) * 3.4 + 156 : (level - 90) * 4.2 + 195;
         var attack = Math.Floor(100 + levelAttack * (stats.AttackPower - mod.Main) / mod.Main) / 100;
-        var traits = Casters.Contains(player.JobId) ? 1.3 : PhysicalRanged.Contains(player.JobId) ? 1.2 : 1.0;
+        var traits = Casters.Contains(player.ClassJob) ? 1.3 : PhysicalRanged.Contains(player.ClassJob) ? 1.2 : 1.0;
         var tenacity = tank ? (1000 + Math.Floor(112d * (stats.Tenacity - mod.Sub) / mod.Div)) / 1000d : 1.0;
         // f(WD) is a percentage that also carries the job's base attribute, not the raw weapon damage
-        var weaponDamage = (Math.Floor(mod.Main * jobModifier / 1000d) + player.WeaponDamage) / 100;
+        var weaponDamage = (Math.Floor(mod.Main * jobModifier / 1000d) + stats.WeaponDamage) / 100;
         return traits * tenacity * Math.Floor(100 * attack * weaponDamage) / 100;
     }
 }

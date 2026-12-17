@@ -89,6 +89,10 @@ namespace LoggingWayMaster.Migrations.Sqlite
                         .HasColumnType("INTEGER")
                         .HasColumnName("cfc_id");
 
+                    b.Property<byte>("Outcome")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("outcome");
+
                     b.Property<byte[]>("Payload")
                         .IsRequired()
                         .HasColumnType("BLOB")

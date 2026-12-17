@@ -1,3 +1,5 @@
+using LoggingWay.Contracts;
+
 namespace LoggingWayMaster.Data;
 
 public class User
@@ -46,7 +48,10 @@ public class Encounter
     public Guid UploadedBy { get; set; }
     public int CfcId { get; set; }
     public DateTime UploadedAt { get; set; } = DateTime.UtcNow;
-    // Raw NewEncounterRequest as sent by the plugin, kept so encounters can be reprocessed later
+    // Wipes are kept for their timeline but never ranked
+    public EncounterOutcome Outcome { get; set; }
+    // EncounterUpload (MessagePack) as sent by the plugin, kept so encounters can be reprocessed later.
+    // Rows from before the MessagePack upload hold a protobuf NewEncounterRequest instead
     public byte[] Payload { get; set; } = null!;
 
     public User Uploader { get; set; } = null!;

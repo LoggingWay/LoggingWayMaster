@@ -98,6 +98,10 @@ namespace LoggingWayMaster.Migrations.Postgres
                         .HasColumnType("integer")
                         .HasColumnName("cfc_id");
 
+                    b.Property<byte>("Outcome")
+                        .HasColumnType("smallint")
+                        .HasColumnName("outcome");
+
                     b.Property<byte[]>("Payload")
                         .IsRequired()
                         .HasColumnType("bytea")

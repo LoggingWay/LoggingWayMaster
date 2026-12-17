@@ -1,9 +1,9 @@
-using Google.Protobuf;
+﻿using LoggingWay.Contracts;
 using LoggingWayMaster.Auth;
 using LoggingWayMaster.Data;
 using LoggingWayMaster.Encounters;
-using LoggingWayPlugin.Proto;
 using Lumina;
+using MessagePack;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
@@ -28,12 +28,10 @@ public static class EncounterEndpoints
     {
         var userId = principal.UserId();
         var characters = await db.Characters.Where(c => c.UserId == userId).OrderBy(c => c.Name).ToListAsync(ct);
-        var reply = new GetMyCharactersReply();
-        reply.Characters.AddRange(characters.Select(ToProto));
-        return ApiResults.Proto(reply);
+        return Results.Json(new GetMyCharactersReply { Characters = characters.Select(ToInfo).ToList() });
     }
 
-    private static LoggingWayPlugin.Proto.Character ToProto(Data.Character c) => new()
+    private static CharacterInfo ToInfo(Data.Character c) => new()
     {
         Name = c.Name,
         Homeworld = c.HomeWorld,
@@ -52,106 +50,98 @@ public static class EncounterEndpoints
         var encounters = await query
             .OrderByDescending(e => e.UploadedAt)
             .Take(cfcId is > 0 ? 100 : 20)
-            .Select(e => new { e.Id, e.CfcId, e.UploadedAt })
+            .Select(e => new { e.Id, e.CfcId, e.UploadedAt, e.Outcome })
             .ToListAsync(ct);
 
-        var reply = new GetMyEncountersReply();
-        reply.Encounters.AddRange(encounters.Select(e => new LoggingWayPlugin.Proto.Encounter
+        return Results.Json(new GetMyEncountersReply
         {
-            EncounterId = e.Id,
-            CfcId = (uint)e.CfcId,
-            UploadedAt = new DateTimeOffset(e.UploadedAt).ToUnixTimeSeconds(),
-        }));
-        return ApiResults.Proto(reply);
+            Encounters = encounters.Select(e => new EncounterSummary
+            {
+                EncounterId = e.Id,
+                CfcId = (uint)e.CfcId,
+                UploadedAt = new DateTimeOffset(e.UploadedAt).ToUnixTimeSeconds(),
+                Outcome = e.Outcome,
+            }).ToList(),
+        });
     }
 
     // Processing is cheap enough to do inline, so the "job" is done by the time we reply and its id is the encounter id.
     // The plugin still goes through jobs/{id}, which keeps the door open for a real queue later.
+    // The body arrives brotli compressed, the request decompression middleware has already undone it here
     private static async Task<IResult> SubmitEncounter(HttpRequest request, ClaimsPrincipal principal, LoggingwayDbContext db, GameData gameData, CancellationToken ct)
     {
         var userId = principal.UserId();
+        if (request.ContentType != EncounterUpload.ContentType)
+            return ApiResults.Error(415, "Encounters must be sent as MessagePack, please update the plugin");
 
         using var buffer = new MemoryStream();
         await request.Body.CopyToAsync(buffer, ct);
         var payload = buffer.ToArray();
 
-        NewEncounterRequest submission;
+        EncounterUpload upload;
         try
         {
-            submission = NewEncounterRequest.Parser.ParseFrom(payload);
+            upload = MessagePackSerializer.Deserialize<EncounterUpload>(payload, EncounterUpload.SerializerOptions, ct);
         }
-        catch (InvalidProtocolBufferException)
+        catch (MessagePackSerializationException)
         {
-            return ApiResults.Error(400, "Body is not a valid NewEncounterRequest protobuf");
+            return ApiResults.Error(400, "Body is not a valid encounter upload");
         }
+        if (upload.FormatVersion != EncounterUpload.CurrentFormatVersion)
+            return ApiResults.Error(400, $"Unsupported encounter format {upload.FormatVersion}, please update the plugin");
 
-        var characters = await db.Characters.Where(c => c.UserId == userId).ToListAsync(ct);
-        if (characters.Count == 0)
-            return ApiResults.Error(422, "No characters registered, enroll your characters before uploading encounters");
+        var character = await FindUploaderCharacterAsync(db, userId, upload.Player, gameData, ct);
+        if (character is null)
+            return ApiResults.Error(422, $"{upload.Player.Name} is not one of your registered characters, enroll your characters before uploading encounters");
 
-        var (duration, players) = EncounterStats.Compute(submission.Events);
-        var pscores = PScore.Compute(submission.Events, duration, gameData);
+        var duration = upload.Info.DurationMs / 1000.0;
+        var totals = EncounterStats.Compute(upload);
         var encounter = new DbEncounter
         {
             UploadedBy = userId,
-            CfcId = (int)ResolveCfcId(submission, gameData),
+            CfcId = (int)ResolveCfcId(upload.Info, gameData),
+            Outcome = upload.Info.Outcome,
             Payload = payload,
         };
-        foreach (var player in players)
+        encounter.PlayerStats.Add(new EncounterPlayerStat
         {
-            // Name only: PlayerJoin carries a homeworld id while XivAuth gives us world names
-            var character = characters.FirstOrDefault(c => c.Name == player.Join.Name);
-            if (character is null)
-                continue;
-            encounter.PlayerStats.Add(new EncounterPlayerStat
-            {
-                CharacterId = character.Id,
-                PlayerName = character.Name,
-                JobId = (int)player.Join.JobId,
-                TotalDamage = player.Damage,
-                TotalHealing = player.Healing,
-                TotalHits = player.Hits,
-                TotalCrits = player.Crits,
-                TotalDirectHits = player.DirectHits,
-                DurationSeconds = duration,
-                PScore = pscores.TryGetValue(player.Join.GameobjectId, out var pscore) ? pscore : null,
-            });
-        }
-        if (encounter.PlayerStats.Count == 0)
-            return ApiResults.Error(422, "None of your registered characters took part in this encounter");
+            CharacterId = character.Id,
+            PlayerName = character.Name,
+            JobId = upload.Player.ClassJob,
+            TotalDamage = totals.Damage,
+            TotalHealing = totals.Healing,
+            TotalHits = totals.Hits,
+            TotalCrits = totals.Crits,
+            TotalDirectHits = totals.DirectHits,
+            DurationSeconds = duration,
+            PScore = PScore.Compute(upload, duration, gameData),
+        });
 
         db.Encounters.Add(encounter);
         await db.SaveChangesAsync(ct);
 
-        return ApiResults.Proto(new NewEncounterReply
+        return Results.Json(new NewEncounterReply
         {
-            Jobid = encounter.Id.ToString(),
+            JobId = encounter.Id.ToString(),
             QueuedAt = new DateTimeOffset(encounter.UploadedAt).ToUnixTimeSeconds(),
         });
     }
 
-    // The plugin sometimes sends cfc_id 0 (seen on Doma Castle and Akh Afah HM), but the start/end events always carry
-    // the territory, and the game links each duty territory to its content finder entry
-    private static uint ResolveCfcId(NewEncounterRequest submission, GameData gameData)
+    // XivAuth gives us world names, the plugin a World row id
+    private static async Task<Data.Character?> FindUploaderCharacterAsync(LoggingwayDbContext db, Guid userId, LocalPlayer player, GameData gameData, CancellationToken ct)
     {
-        if (submission.CfcId != 0)
-            return submission.CfcId;
+        var world = gameData.GetExcelSheet<Lumina.Excel.Sheets.World>()!.TryGetRow(player.HomeWorld, out var row) ? row.Name.ExtractText() : null;
+        var characters = await db.Characters.Where(c => c.UserId == userId && c.Name == player.Name).ToListAsync(ct);
+        return characters.FirstOrDefault(c => string.Equals(c.HomeWorld, world, StringComparison.OrdinalIgnoreCase));
+    }
 
-        var territories = gameData.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>();
-        foreach (var e in submission.Events)
-        {
-            var (cfcId, territory) = e.EventDataCase switch
-            {
-                CombatEvent.EventDataOneofCase.EncounterStart => (e.EncounterStart.CfcId, e.EncounterStart.Territorytype),
-                CombatEvent.EventDataOneofCase.EncounterEnd => (e.EncounterEnd.CfcId, e.EncounterEnd.Territorytype),
-                _ => (0u, 0u),
-            };
-            if (cfcId != 0)
-                return cfcId;
-            if (territory != 0 && territories.TryGetRow(territory, out var row) && row.ContentFinderCondition.RowId != 0)
-                return row.ContentFinderCondition.RowId;
-        }
-        return 0;
+    // The plugin sometimes sends cfc_id 0 (seen on Doma Castle and Akh Afah HM), but the game links each duty territory to its content finder entry
+    private static uint ResolveCfcId(EncounterInfo info, GameData gameData)
+    {
+        if (info.CfcId != 0)
+            return info.CfcId;
+        var territories = gameData.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>()!;
+        return territories.TryGetRow(info.TerritoryType, out var row) ? row.ContentFinderCondition.RowId : 0;
     }
 
     private static async Task<IResult> GetJob(string jobId, ClaimsPrincipal principal, LoggingwayDbContext db, CancellationToken ct)
@@ -163,7 +153,7 @@ public static class EncounterEndpoints
 
         // Rank 0 means unranked
         var (rank, total) = await Rankings.PlaceAsync(db, stat, stat.Encounter.CfcId, stat.JobId, ct);
-        return ApiResults.Proto(new PollJobResultReply
+        return Results.Json(new PollJobResultReply
         {
             Ready = true,
             EncounterId = encounterId,
@@ -192,9 +182,9 @@ public static class EncounterEndpoints
         var (rank, total) = await Rankings.PlaceAsync(db, stat, stat.Encounter.CfcId, stat.JobId, ct);
         var (globalRank, globalTotal) = await Rankings.PlaceAsync(db, stat, stat.Encounter.CfcId, null, ct);
         var duration = stat.DurationSeconds;
-        return ApiResults.Proto(new GetEncountersStatsReply
+        return Results.Json(new GetEncountersStatsReply
         {
-            Playerstats = new EncounterPlayerBreakdown
+            PlayerStats = new EncounterPlayerBreakdown
             {
                 Name = stat.PlayerName,
                 JobId = (uint)stat.JobId,
@@ -231,15 +221,15 @@ public static class EncounterEndpoints
         var reply = new GetLeaderBoardReply { TotalRanked = total };
         for (var i = 0; i < top.Count; i++)
         {
-            reply.Entry.Add(new LeaderBoardEntry
+            reply.Entries.Add(new LeaderBoardEntry
             {
-                Char = ToProto(characters[top[i].CharacterId]),
+                Character = ToInfo(characters[top[i].CharacterId]),
                 // Ties share a rank
-                Rank = i > 0 && top[i].PScore == top[i - 1].PScore ? reply.Entry[i - 1].Rank : i + 1,
-                Psccore = (float)top[i].PScore,
-                Jobid = (uint)top[i].JobId,
+                Rank = i > 0 && top[i].PScore == top[i - 1].PScore ? reply.Entries[i - 1].Rank : i + 1,
+                Pscore = (float)top[i].PScore,
+                JobId = (uint)top[i].JobId,
             });
         }
-        return ApiResults.Proto(reply);
+        return Results.Json(reply);
     }
 }

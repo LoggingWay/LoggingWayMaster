@@ -1,10 +1,9 @@
-using LoggingWayPlugin.Proto;
+using LoggingWay.Contracts;
 
 namespace LoggingWayMaster.Encounters;
 
-public class PlayerTotals(PlayerEnterCombat join)
+public sealed class PlayerTotals
 {
-    public PlayerEnterCombat Join { get; } = join;
     public long Damage { get; set; }
     public long Healing { get; set; }
     public long Hits { get; set; }
@@ -14,35 +13,36 @@ public class PlayerTotals(PlayerEnterCombat join)
 
 public static class EncounterStats
 {
-    // Only players with a PlayerJoin event are tracked, which the plugin currently emits for the local player only.
-    // DoT and HoT ticks are skipped: their Source is the affected actor, not whoever applied them.
-    public static (double DurationSeconds, List<PlayerTotals> Players) Compute(IReadOnlyList<CombatEvent> events)
+    // Damage and healing include the player's pets and their damage/heal over time ticks.
+    // Hit, crit and direct hit counts are the player's own direct hits only, as the rates depend on the player's stats
+    public static PlayerTotals Compute(EncounterUpload upload)
     {
-        if (events.Count == 0)
-            return (0, []);
-
-        var players = new Dictionary<ulong, PlayerTotals>();
-        foreach (var e in events)
+        var player = upload.Player.EntityId;
+        var mine = upload.Actors.Where(a => a.Flags.HasFlag(ActorFlags.Pet)).Select(a => a.EntityId).Append(player).ToHashSet();
+        var totals = new PlayerTotals();
+        foreach (var e in upload.Events)
         {
-            switch (e.EventDataCase)
+            switch (e)
             {
-                case CombatEvent.EventDataOneofCase.PlayerJoin:
-                    players.TryAdd(e.Source.GameobjectId, new PlayerTotals(e.PlayerJoin));
+                case Damage d when mine.Contains(d.Source) && !d.Flags.HasFlag(HitFlags.Miss):
+                    totals.Damage += d.Amount;
+                    if (d.Source != player)
+                        break;
+                    totals.Hits++;
+                    if (d.Flags.HasFlag(HitFlags.Critical)) totals.Crits++;
+                    if (d.Flags.HasFlag(HitFlags.DirectHit)) totals.DirectHits++;
                     break;
-                case CombatEvent.EventDataOneofCase.DamageTaken when players.TryGetValue(e.Source.GameobjectId, out var p):
-                    p.Damage += e.DamageTaken.Amount;
-                    p.Hits++;
-                    if (e.DamageTaken.Crit) p.Crits++;
-                    if (e.DamageTaken.DirectHit) p.DirectHits++;
+                case Heal h when mine.Contains(h.Source):
+                    totals.Healing += h.Amount;
                     break;
-                case CombatEvent.EventDataOneofCase.Healed when e.Healed.ActionId != 0 && players.TryGetValue(e.Source.GameobjectId, out var p):
-                    p.Healing += e.Healed.Amount;
+                case Tick { Kind: TickKind.DamageOverTime } t when mine.Contains(t.Source):
+                    totals.Damage += t.Amount;
+                    break;
+                case Tick { Kind: TickKind.HealOverTime } t when mine.Contains(t.Source):
+                    totals.Healing += t.Amount;
                     break;
             }
         }
-
-        var start = events.Min(e => e.TimestampEpochMs);
-        var end = events.Max(e => e.TimestampEpochMs);
-        return ((end - start) / 1000.0, players.Values.ToList());
+        return totals;
     }
 }

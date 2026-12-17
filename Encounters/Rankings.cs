@@ -1,3 +1,4 @@
+using LoggingWay.Contracts;
 using LoggingWayMaster.Data;
 using Microsoft.EntityFrameworkCore;
 
@@ -12,13 +13,14 @@ public sealed class BestScore
 }
 
 // Rankings are computed on read from the best pscore of each character and job on a duty.
-// Only parses that got a pscore and belong to a registered character of a non banned user count.
+// Only clears that got a pscore and belong to a registered character of a non banned user count.
 public static class Rankings
 {
     public static IQueryable<BestScore> BestScores(LoggingwayDbContext db, int cfcId, int? jobId = null)
     {
         var stats = db.EncounterPlayerStats.Where(s =>
-            s.Encounter.CfcId == cfcId && s.CharacterId != null && s.PScore != null && !s.Encounter.Uploader.Banned);
+            s.Encounter.CfcId == cfcId && s.Encounter.Outcome == EncounterOutcome.Clear
+            && s.CharacterId != null && s.PScore != null && !s.Encounter.Uploader.Banned);
         if (jobId is not null)
             stats = stats.Where(s => s.JobId == jobId);
 
@@ -28,10 +30,10 @@ public static class Rankings
     }
 
     // Where a parse places against everyone else's best (its own character and job excluded), ties share a rank.
-    // (0, 0) when the parse is not rankable.
+    // (0, 0) when the parse is not rankable. stat.Encounter must be loaded
     public static async Task<(long Rank, long Total)> PlaceAsync(LoggingwayDbContext db, EncounterPlayerStat stat, int cfcId, int? jobId, CancellationToken ct)
     {
-        if (stat.PScore is not { } score || stat.CharacterId is not { } characterId)
+        if (stat.PScore is not { } score || stat.CharacterId is not { } characterId || stat.Encounter.Outcome != EncounterOutcome.Clear)
             return (0, 0);
 
         var others = BestScores(db, cfcId, jobId).Where(b => b.CharacterId != characterId || b.JobId != stat.JobId);

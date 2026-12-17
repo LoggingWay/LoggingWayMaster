@@ -22,14 +22,17 @@ public class Program
         builder.Services.AddAuthentication(BearerAuthHandler.SchemeName)
             .AddScheme<AuthenticationSchemeOptions, BearerAuthHandler>(BearerAuthHandler.SchemeName, null);
         builder.Services.AddAuthorization();
-        // Plain JSON bodies (auth requests, token and error responses) are snake_case, proto replies use the proto3 JSON mapping
+        // Every JSON body is snake_case, the plugin reads replies with the same policy
         builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower);
+        // Encounter uploads come brotli compressed
+        builder.Services.AddRequestDecompression();
 
         var app = builder.Build();
 
         using (var scope = app.Services.CreateScope())
             scope.ServiceProvider.GetRequiredService<LoggingwayDbContext>().Database.Migrate();
 
+        app.UseRequestDecompression();
         app.UseAuthentication();
         app.UseAuthorization();
 
