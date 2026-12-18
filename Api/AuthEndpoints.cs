@@ -29,14 +29,14 @@ public static class AuthEndpoints
 
     public static void MapAuthEndpoints(this IEndpointRouteBuilder api)
     {
-        var auth = api.MapGroup("auth");
+        var auth = api.MapGroup("auth").RequireRateLimiting(RateLimits.Auth);
         auth.MapGet("xivauth/authorize", Authorize);
         auth.MapGet("xivauth/callback", Callback);
         auth.MapPost("token", Token);
         auth.MapPost("refresh", Refresh);
         auth.MapPost("logout", Logout);
 
-        api.MapPost("me/characters/enroll", Enroll).RequireAuthorization();
+        api.MapPost("me/characters/enroll", Enroll).RequireAuthorization().RequireRateLimiting(RateLimits.Api);
     }
 
     // purpose (login/enroll) is accepted but not needed: both flows produce the same grant

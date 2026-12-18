@@ -26,6 +26,7 @@ public class Program
         builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower);
         // Encounter uploads come brotli compressed
         builder.Services.AddRequestDecompression();
+        builder.Services.AddLoggingwayRateLimiting();
 
         var app = builder.Build();
 
@@ -34,6 +35,8 @@ public class Program
 
         app.UseRequestDecompression();
         app.UseAuthentication();
+        // Between the two, so limits are per user where there is one and rejected requests never reach a handler
+        app.UseRateLimiter();
         app.UseAuthorization();
 
         var api = app.MapGroup("api/v1");

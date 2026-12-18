@@ -53,6 +53,9 @@ public class Encounter
     // EncounterUpload (MessagePack) as sent by the plugin, kept so encounters can be reprocessed later.
     // Rows from before the MessagePack upload hold a protobuf NewEncounterRequest instead
     public byte[] Payload { get; set; } = null!;
+    // SHA-256 of Payload, a user uploading the same bytes twice gets the first encounter back.
+    // Null on rows from before deduplication
+    public byte[]? PayloadHash { get; set; }
 
     public User Uploader { get; set; } = null!;
     public List<EncounterPlayerStat> PlayerStats { get; set; } = [];

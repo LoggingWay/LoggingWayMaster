@@ -7,21 +7,31 @@ using MessagePack;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using DbEncounter = LoggingWayMaster.Data.Encounter;
 
 namespace LoggingWayMaster.Api;
 
 public static class EncounterEndpoints
 {
+    // Decompressed size, generous for a long fight with only the local player's events.
+    // Also the limit on the compressed body, which is always smaller
+    private const int MaxUploadBytes = 32 * 1024 * 1024;
+
     public static void MapEncounterEndpoints(this IEndpointRouteBuilder api)
     {
         var authed = api.MapGroup("").RequireAuthorization();
-        authed.MapGet("me/characters", GetMyCharacters);
-        authed.MapGet("me/encounters", GetMyEncounters);
-        authed.MapPost("encounters", SubmitEncounter);
-        authed.MapGet("encounters/{encounterId:long}/stats", GetEncounterStats);
-        authed.MapGet("jobs/{jobId}", GetJob);
-        authed.MapGet("leaderboards/{cfcId:int}", GetLeaderboard);
+        authed.MapPost("encounters", SubmitEncounter)
+            .RequireRateLimiting(RateLimits.Uploads)
+            .WithMetadata(new RequestSizeLimitAttribute(MaxUploadBytes));
+
+        var reads = authed.MapGroup("").RequireRateLimiting(RateLimits.Api);
+        reads.MapGet("me/characters", GetMyCharacters);
+        reads.MapGet("me/encounters", GetMyEncounters);
+        reads.MapGet("me/rankings", GetMyRankings);
+        reads.MapGet("encounters/{encounterId:long}/stats", GetEncounterStats);
+        reads.MapGet("jobs/{jobId}", GetJob);
+        reads.MapGet("leaderboards/{cfcId:int}", GetLeaderboard);
     }
 
     private static async Task<IResult> GetMyCharacters(ClaimsPrincipal principal, LoggingwayDbContext db, CancellationToken ct)
@@ -74,9 +84,15 @@ public static class EncounterEndpoints
         if (request.ContentType != EncounterUpload.ContentType)
             return ApiResults.Error(415, "Encounters must be sent as MessagePack, please update the plugin");
 
-        using var buffer = new MemoryStream();
-        await request.Body.CopyToAsync(buffer, ct);
-        var payload = buffer.ToArray();
+        var payload = await ReadBodyAsync(request.Body, MaxUploadBytes, ct);
+        if (payload is null)
+            return ApiResults.Error(413, $"Encounter is larger than the {MaxUploadBytes / (1024 * 1024)} MB upload limit");
+
+        // The plugin resends the exact same bytes when it never got our reply, answering with the first upload
+        // lets it carry on as if that reply had arrived
+        var hash = SHA256.HashData(payload);
+        if (await FindDuplicateAsync(db, userId, hash, ct) is { } duplicate)
+            return duplicate;
 
         EncounterUpload upload;
         try
@@ -102,6 +118,7 @@ public static class EncounterEndpoints
             CfcId = (int)ResolveCfcId(upload.Info, gameData),
             Outcome = upload.Info.Outcome,
             Payload = payload,
+            PayloadHash = hash,
         };
         encounter.PlayerStats.Add(new EncounterPlayerStat
         {
@@ -118,13 +135,59 @@ public static class EncounterEndpoints
         });
 
         db.Encounters.Add(encounter);
-        await db.SaveChangesAsync(ct);
-
-        return Results.Json(new NewEncounterReply
+        try
         {
-            JobId = encounter.Id.ToString(),
-            QueuedAt = new DateTimeOffset(encounter.UploadedAt).ToUnixTimeSeconds(),
-        });
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException)
+        {
+            // Lost the race against a concurrent copy of the same upload, the unique index caught it
+            db.ChangeTracker.Clear();
+            if (await FindDuplicateAsync(db, userId, hash, ct) is { } raced)
+                return raced;
+            throw;
+        }
+
+        return NewEncounter(encounter.Id, encounter.UploadedAt);
+    }
+
+    private static IResult NewEncounter(long encounterId, DateTime uploadedAt) => Results.Json(new NewEncounterReply
+    {
+        JobId = encounterId.ToString(),
+        QueuedAt = new DateTimeOffset(uploadedAt).ToUnixTimeSeconds(),
+    });
+
+    private static async Task<IResult?> FindDuplicateAsync(LoggingwayDbContext db, Guid userId, byte[] hash, CancellationToken ct)
+    {
+        var existing = await db.Encounters
+            .Where(e => e.UploadedBy == userId && e.PayloadHash == hash)
+            .Select(e => new { e.Id, e.UploadedAt })
+            .FirstOrDefaultAsync(ct);
+        return existing is null ? null : NewEncounter(existing.Id, existing.UploadedAt);
+    }
+
+    // Null once the body goes over limit. The decompressed bytes are counted here rather than trusting
+    // the size limit to survive the decompression middleware
+    private static async Task<byte[]?> ReadBodyAsync(Stream body, int limit, CancellationToken ct)
+    {
+        using var buffer = new MemoryStream();
+        var chunk = new byte[81920];
+        try
+        {
+            int read;
+            while ((read = await body.ReadAsync(chunk, ct)) > 0)
+            {
+                if (buffer.Length + read > limit)
+                    return null;
+                buffer.Write(chunk, 0, read);
+            }
+        }
+        // Kestrel enforcing the endpoint's RequestSizeLimit on the wire
+        catch (BadHttpRequestException ex) when (ex.StatusCode == StatusCodes.Status413PayloadTooLarge)
+        {
+            return null;
+        }
+        return buffer.ToArray();
     }
 
     // XivAuth gives us world names, the plugin a World row id
@@ -205,6 +268,44 @@ public static class EncounterEndpoints
                 GlobalTotalRank = globalTotal,
             },
         });
+    }
+
+    // Best parse of each of the user's characters per duty and job, the same entries the leaderboards rank
+    private static async Task<IResult> GetMyRankings(ClaimsPrincipal principal, LoggingwayDbContext db, CancellationToken ct)
+    {
+        var userId = principal.UserId();
+        // A user has few enough parses to pick each best in memory, which also tells which encounter it came from
+        var stats = await Rankings.RankableStats(db)
+            .Where(s => s.Character!.UserId == userId)
+            .Select(s => new { s.EncounterId, s.Encounter.CfcId, CharacterId = s.CharacterId!.Value, s.JobId, PScore = s.PScore!.Value })
+            .ToListAsync(ct);
+        var characters = await db.Characters.Where(c => c.UserId == userId).ToDictionaryAsync(c => c.Id, ct);
+
+        var bests = stats
+            .GroupBy(s => (s.CfcId, s.CharacterId, s.JobId))
+            // Ties go to the earliest encounter
+            .Select(g => g.OrderBy(s => s.EncounterId).MaxBy(s => s.PScore)!)
+            .OrderBy(b => b.CfcId).ThenByDescending(b => b.PScore);
+
+        var reply = new GetMyRankingsReply();
+        foreach (var best in bests)
+        {
+            var (rank, total) = await Rankings.PlaceAsync(db, best.CharacterId, best.JobId, best.PScore, best.CfcId, best.JobId, ct);
+            var (globalRank, globalTotal) = await Rankings.PlaceAsync(db, best.CharacterId, best.JobId, best.PScore, best.CfcId, null, ct);
+            reply.Rankings.Add(new MyRanking
+            {
+                Character = ToInfo(characters[best.CharacterId]),
+                CfcId = (uint)best.CfcId,
+                JobId = (uint)best.JobId,
+                EncounterId = best.EncounterId,
+                Pscore = (float)best.PScore,
+                Rank = rank,
+                TotalRanked = total,
+                GlobalRank = globalRank,
+                GlobalTotalRank = globalTotal,
+            });
+        }
+        return Results.Json(reply);
     }
 
     private const int LeaderboardSize = 100;

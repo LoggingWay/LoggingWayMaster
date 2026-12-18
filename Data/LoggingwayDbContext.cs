@@ -40,6 +40,7 @@ public abstract class LoggingwayDbContext(DbContextOptions options) : DbContext(
         b.Entity<Encounter>(e =>
         {
             e.HasIndex(en => new { en.UploadedBy, en.UploadedAt });
+            e.HasIndex(en => new { en.UploadedBy, en.PayloadHash }).IsUnique();
             // Rankings
             e.HasIndex(en => en.CfcId);
             e.HasOne(en => en.Uploader).WithMany().HasForeignKey(en => en.UploadedBy).OnDelete(DeleteBehavior.Cascade);

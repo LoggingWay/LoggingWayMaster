@@ -98,6 +98,10 @@ namespace LoggingWayMaster.Migrations.Sqlite
                         .HasColumnType("BLOB")
                         .HasColumnName("payload");
 
+                    b.Property<byte[]>("PayloadHash")
+                        .HasColumnType("BLOB")
+                        .HasColumnName("payload_hash");
+
                     b.Property<DateTime>("UploadedAt")
                         .HasColumnType("TEXT")
                         .HasColumnName("uploaded_at");
@@ -111,6 +115,10 @@ namespace LoggingWayMaster.Migrations.Sqlite
 
                     b.HasIndex("CfcId")
                         .HasDatabaseName("ix_encounters_cfc_id");
+
+                    b.HasIndex("UploadedBy", "PayloadHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_encounters_uploaded_by_payload_hash");
 
                     b.HasIndex("UploadedBy", "UploadedAt")
                         .HasDatabaseName("ix_encounters_uploaded_by_uploaded_at");
