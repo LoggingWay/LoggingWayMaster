@@ -1,0 +1,13 @@
+@* A user in the admin pages, named after their first character since users have no name of their own *@
+<a class="admin-user" href="/admin/users/@Id" title="@Id">
+    <span>@Label</span>
+    @if (Banned) { <span class="tag tag-wipe">Banned</span> }
+    @if (IsAdmin) { <span class="tag">Admin</span> }
+</a>
+
+@code {
+    [Parameter, EditorRequired] public Guid Id { get; set; }
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public bool Banned { get; set; }
+    [Parameter] public bool IsAdmin { get; set; }
+}

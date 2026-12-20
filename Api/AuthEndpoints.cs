@@ -1,5 +1,6 @@
 using LoggingWayMaster.Auth;
 using LoggingWayMaster.Data;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
@@ -15,12 +16,14 @@ namespace LoggingWayMaster.Api;
 // 2. we redirect to XivAuth, which comes back to GET auth/xivauth/callback with its code
 // 3. we exchange that code, then redirect to the plugin's loopback with our own one-time code
 // 4. plugin redeems our code with its PKCE verifier on POST auth/token (or me/characters/enroll)
+// The website goes through the same XivAuth callback (GET web/login starts it) and ends up with a cookie instead of tokens
 public static class AuthEndpoints
 {
     private static readonly TimeSpan PendingLifetime = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan GrantLifetime = TimeSpan.FromMinutes(2);
 
     private record PendingAuthorization(string RedirectUri, string ClientState, string CodeChallenge);
+    private record PendingWebLogin(string ReturnUrl);
     private record AuthorizationGrant(string RedirectUri, string CodeChallenge, Guid XivAuthUserId, List<XivAuthCharacter>? Characters);
 
     public record TokenRequest(string? GrantType, string? Code, string? CodeVerifier, string? RedirectUri);
@@ -37,6 +40,14 @@ public static class AuthEndpoints
         auth.MapPost("logout", Logout);
 
         api.MapPost("me/characters/enroll", Enroll).RequireAuthorization().RequireRateLimiting(RateLimits.Api);
+    }
+
+    public static void MapWebAuthEndpoints(this IEndpointRouteBuilder app)
+    {
+        var web = app.MapGroup("web").RequireRateLimiting(RateLimits.Auth);
+        web.MapGet("login", WebLogin);
+        // No antiforgery token needed: the cookie is SameSite=Lax, so a form on another site cannot send it
+        web.MapPost("logout", (Delegate)WebLogout);
     }
 
     // purpose (login/enroll) is accepted but not needed: both flows produce the same grant
@@ -58,9 +69,14 @@ public static class AuthEndpoints
     }
 
     private static async Task<IResult> Callback(
-        string? code, string? state, string? error,
-        IMemoryCache cache, XivAuthClient xivAuth, ILoggerFactory loggers, CancellationToken ct)
+        string? code, string? state, string? error, HttpContext http,
+        IMemoryCache cache, XivAuthClient xivAuth, LoggingwayDbContext db, ILoggerFactory loggers, CancellationToken ct)
     {
+        if (!string.IsNullOrEmpty(state) && cache.TryGetValue(WebPendingKey(state), out PendingWebLogin? web))
+        {
+            cache.Remove(WebPendingKey(state));
+            return await WebCallback(code, error, web!, http, xivAuth, db, loggers, ct);
+        }
         if (string.IsNullOrEmpty(state) || !cache.TryGetValue(PendingKey(state), out PendingAuthorization? pending))
             return Results.Text("This login link has expired, please start again from the plugin.", statusCode: 400);
         cache.Remove(PendingKey(state));
@@ -94,23 +110,75 @@ public static class AuthEndpoints
         if (grant is null)
             return ApiResults.Error(400, "Invalid or expired authorization code");
 
-        var user = await db.Users.FindAsync([grant.XivAuthUserId], ct);
+        var user = await SignInUserAsync(db, grant.XivAuthUserId, grant.Characters, ct);
+        if (user is null)
+            return ApiResults.Error(403, "This account is banned");
+
+        return Results.Json(await sessions.CreateAsync(user.Id, ct));
+    }
+
+    // Creates the user on first login and resyncs their characters when XivAuth sent them. Null when the account is banned
+    private static async Task<User?> SignInUserAsync(LoggingwayDbContext db, Guid userId, List<XivAuthCharacter>? characters, CancellationToken ct)
+    {
+        var user = await db.Users.FindAsync([userId], ct);
         if (user is null)
         {
-            user = new User { Id = grant.XivAuthUserId };
+            user = new User { Id = userId };
             db.Users.Add(user);
         }
         else if (user.Banned)
         {
-            return ApiResults.Error(403, "This account is banned");
+            return null;
         }
 
-        if (grant.Characters is not null)
-            await SyncCharactersAsync(db, user.Id, grant.Characters, ct);
+        if (characters is not null)
+            await SyncCharactersAsync(db, user.Id, characters, ct);
         await db.SaveChangesAsync(ct);
-
-        return Results.Json(await sessions.CreateAsync(user.Id, ct));
+        return user;
     }
+
+    private static IResult WebLogin([FromQuery(Name = "return")] string? returnUrl, IMemoryCache cache, XivAuthClient xivAuth)
+    {
+        var serverState = SessionService.RandomToken();
+        cache.Set(WebPendingKey(serverState), new PendingWebLogin(LocalPath(returnUrl)), PendingLifetime);
+        return Results.Redirect(xivAuth.BuildAuthorizeUri(serverState));
+    }
+
+    private static async Task<IResult> WebCallback(
+        string? code, string? error, PendingWebLogin pending, HttpContext http,
+        XivAuthClient xivAuth, LoggingwayDbContext db, ILoggerFactory loggers, CancellationToken ct)
+    {
+        // The home page explains what went wrong
+        if (!string.IsNullOrEmpty(error) || string.IsNullOrEmpty(code))
+            return Results.Redirect("/?login=cancelled");
+
+        User? user;
+        try
+        {
+            var (xivAuthUser, characters) = await xivAuth.GetUserInfoFromCode(code, ct);
+            user = await SignInUserAsync(db, Guid.Parse(xivAuthUser.Id), characters, ct);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or FormatException)
+        {
+            loggers.CreateLogger(nameof(AuthEndpoints)).LogError(ex, "XivAuth code exchange failed");
+            return Results.Redirect("/?login=failed");
+        }
+        if (user is null)
+            return Results.Redirect("/?login=banned");
+
+        await http.SignInAsync(WebAuth.Scheme, WebAuth.Principal(user.Id), new AuthenticationProperties { IsPersistent = true });
+        return Results.Redirect(pending.ReturnUrl);
+    }
+
+    private static async Task<IResult> WebLogout(HttpContext http)
+    {
+        await http.SignOutAsync(WebAuth.Scheme);
+        return Results.Redirect("/");
+    }
+
+    // Only ever bounce back to a path on this site
+    private static string LocalPath(string? url) =>
+        url is { Length: > 0 } u && u.StartsWith('/') && !u.StartsWith("//") && !u.StartsWith("/\\") ? u : "/";
 
     private static async Task<IResult> Refresh(RefreshRequest body, SessionService sessions, CancellationToken ct)
     {
@@ -196,4 +264,5 @@ public static class AuthEndpoints
 
     private static string PendingKey(string state) => $"auth:pending:{state}";
     private static string GrantKey(string code) => $"auth:grant:{code}";
+    private static string WebPendingKey(string state) => $"auth:web:{state}";
 }

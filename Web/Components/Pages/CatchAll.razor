@@ -1,0 +1,9 @@
+@page "/{*path:nonfile}"
+@inject NavigationManager Nav
+
+@code {
+    [Parameter] public string? Path { get; set; }
+
+    // Any other address renders the router's NotFoundPage with a 404
+    protected override void OnInitialized() => Nav.NotFound();
+}

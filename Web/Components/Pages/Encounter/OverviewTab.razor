@@ -1,0 +1,89 @@
+@{ var analysis = Report.Analysis; }
+
+<section class="card">
+    <div class="card-head">
+        <span>Damage over time</span>
+        <span class="legend">
+            <span><i class="sw sw-line"></i>DPS</span>
+            <span><i class="sw sw-buff"></i>Party buffs</span>
+            <span><i class="sw sw-down"></i>Nothing targetable</span>
+        </span>
+    </div>
+    <DpsChart Analysis="analysis" />
+</section>
+
+<div class="two-col">
+    <section class="card">
+        <div class="card-head"><span>Checklist</span></div>
+        @if (analysis.Checklist.Count == 0)
+        {
+            <div class="empty">Not enough casts in this pull to check anything.</div>
+        }
+        <div class="checklist">
+            @foreach (var item in analysis.Checklist)
+            {
+                var level = item.Value >= item.Target ? "ok" : item.Value >= item.Target - 0.1 ? "warn" : "bad";
+                <div class="check @level">
+                    <img src="@item.Icon" width="24" height="24" alt="" />
+                    <div class="check-body">
+                        <div class="check-top">
+                            <span class="check-name">@item.Name</span>
+                            <span class="check-value">@Fmt.Pct(item.Value)</span>
+                        </div>
+                        <div class="meter">
+                            <span class="meter-fill" style="width:@(Fmt.F(Math.Min(1, item.Value) * 100))%"></span>
+                            <span class="meter-target" style="left:@(Fmt.F(item.Target * 100))%" title="Target @Fmt.Pct(item.Target)"></span>
+                        </div>
+                        <div class="check-desc">@item.Description</div>
+                    </div>
+                </div>
+            }
+        </div>
+    </section>
+
+    <section class="card">
+        <div class="card-head"><span>Suggestions</span><span class="muted">most impactful first</span></div>
+        @if (analysis.Suggestions.Count == 0)
+        {
+            <div class="empty">Nothing to point out, clean pull.</div>
+        }
+        <div class="suggestions">
+            @foreach (var s in analysis.Suggestions)
+            {
+                <details class="suggestion sev-@s.Severity.ToString().ToLowerInvariant()">
+                    <summary>
+                        <img src="@s.Icon" width="24" height="24" alt="" />
+                        <span class="sev">@s.Severity</span>
+                        <span class="suggestion-text">@s.Text</span>
+                    </summary>
+                    <p>@s.Why</p>
+                </details>
+            }
+        </div>
+    </section>
+</div>
+
+@if (analysis.Abilities.Count > 0)
+{
+    <section class="card">
+        <div class="card-head">
+            <span>Top abilities</span>
+            <a class="link" href="/encounters/@Report.EncounterId/abilities">Full breakdown →</a>
+        </div>
+        <div class="top-abilities">
+            @foreach (var a in analysis.Abilities.Take(5))
+            {
+                <div class="top-ability">
+                    <img src="@a.Icon" width="22" height="22" alt="" />
+                    <span class="ta-name">@a.Name@(a.Tag is null ? "" : $" ({a.Tag})")</span>
+                    <span class="ta-bar"><span style="width:@(Fmt.F(a.Share / Math.Max(analysis.Abilities[0].Share, 1e-9) * 100))%"></span></span>
+                    <span class="ta-pct">@Fmt.Pct(a.Share)</span>
+                </div>
+            }
+        </div>
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public EncounterReport Report { get; set; } = null!;
+}

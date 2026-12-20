@@ -1,0 +1,111 @@
+@page "/admin/maintenance"
+@using Microsoft.EntityFrameworkCore
+@inject ReprocessJob Job
+@inject IConfiguration Config
+@inject IWebHostEnvironment Env
+@inject Lumina.GameData GameData
+@inject LoggingWayMaster.Data.LoggingwayDbContext Db
+
+@if (!Ready)
+{
+    return;
+}
+
+<PageTitle>Maintenance · Admin · LoggingWay</PageTitle>
+
+<section class="card">
+    <div class="card-head"><span>Reprocess encounters</span><span class="muted">reruns the stored uploads through the current stats and PScore code</span></div>
+    <p class="muted admin-p">
+        Use this after changing <code>Encounters/PScore.cs</code> or <code>EncounterStats.cs</code>, so stored parses and rankings match the new rules.
+        Encounters from before the MessagePack upload format are skipped. It runs in the background, one at a time.
+    </p>
+    @if (Job.Status is { } s)
+    {
+        var pct = s.Total > 0 ? 100.0 * s.Done / s.Total : s.Running ? 0 : 100;
+        <div class="admin-progress">
+            <div class="meter"><div class="meter-fill admin-meter" style="width:@Fmt.F(pct)%"></div></div>
+            <div class="small">
+                @if (s.Running) { <b>Running</b> } else if (s.Error is not null) { <b class="admin-bad">Failed</b> } else if (s.Cancelled) { <b>Cancelled</b> } else { <b>Finished</b> }
+                · @Fmt.N0(s.Done) / @Fmt.N0(s.Total)@(s.CfcId is { } cfc ? $" on duty {cfc}" : "")
+                · @Fmt.N0(s.Changed) changed · @Fmt.N0(s.Skipped) unsupported · @Fmt.N0(s.Failed) failed
+                · started @Fmt.Ago(s.StartedAt)
+                @if (s.Error is not null) { <span class="admin-bad"> · @s.Error</span> }
+            </div>
+        </div>
+    }
+    <div class="admin-actions">
+        @if (Job.Status is { Running: true })
+        {
+            <a class="btn btn-small" href="/admin/maintenance">Refresh</a>
+            <AdminAction Action="/web/admin/maintenance/reprocess/cancel" Label="Cancel" />
+        }
+        else
+        {
+            <AdminAction Action="/web/admin/maintenance/reprocess" Label="Start reprocess" Confirm="true">
+                <input class="input input-small" type="number" name="cfc" min="0" placeholder="Duty id, empty = all" />
+            </AdminAction>
+        }
+    </div>
+</section>
+
+<div class="two-col">
+    <section class="card">
+        <div class="card-head"><span>Sessions</span></div>
+        <p class="muted admin-p">@Fmt.N0(expiredSessions) expired plugin @(expiredSessions == 1 ? "session is" : "sessions are") still stored. They are normally swept when someone signs in.</p>
+        <AdminAction Action="/web/admin/maintenance/purge-sessions" Label="Purge expired sessions" />
+    </section>
+
+    <section class="card">
+        <div class="card-head"><span>Cache</span></div>
+        <p class="muted admin-p">Drops the home page data, report analyses and game icons held in memory. Sign ins in progress are lost too, those visitors have to start again.</p>
+        <AdminAction Action="/web/admin/maintenance/clear-cache" Label="Clear cache" Confirm="true" />
+    </section>
+</div>
+
+<section class="card table-card">
+    <div class="card-head"><span>System</span></div>
+    <table class="table">
+        <tbody>
+            <tr><td>Environment</td><td>@Env.EnvironmentName</td></tr>
+            <tr><td>Database</td><td>@(Config["Database:Provider"] ?? "Sqlite") · @migrations.Count migrations applied, latest <code>@migrations.LastOrDefault()</code></td></tr>
+            <tr><td>Pending migrations</td><td>@(pending.Count == 0 ? "none" : string.Join(", ", pending))</td></tr>
+            <tr><td>Game data</td><td><code>@Config["Lumina:GameDataPath"]</code> · version @GameVersion</td></tr>
+            <tr><td>Runtime</td><td>.NET @Environment.Version · @System.Runtime.InteropServices.RuntimeInformation.OSDescription</td></tr>
+            <tr><td>Process</td><td>up @Uptime · @Fmt.Bytes(Environment.WorkingSet) working set · started @startedAt.ToString("u", System.Globalization.CultureInfo.InvariantCulture)</td></tr>
+        </tbody>
+    </table>
+</section>
+
+@code {
+    private int expiredSessions;
+    private List<string> migrations = [];
+    private List<string> pending = [];
+    private DateTime startedAt;
+
+    protected override async Task LoadAsync(CancellationToken ct)
+    {
+        var now = DateTime.UtcNow;
+        expiredSessions = await Db.Sessions.CountAsync(s => s.RefreshExpiresAt <= now, ct);
+        migrations = (await Db.Database.GetAppliedMigrationsAsync(ct)).ToList();
+        pending = (await Db.Database.GetPendingMigrationsAsync(ct)).ToList();
+        startedAt = System.Diagnostics.Process.GetCurrentProcess().StartTime.ToUniversalTime();
+    }
+
+    private string Uptime
+    {
+        get
+        {
+            var up = DateTime.UtcNow - startedAt;
+            return up.TotalDays >= 1 ? $"{(int)up.TotalDays}d {up.Hours}h" : up.TotalHours >= 1 ? $"{(int)up.TotalHours}h {up.Minutes}m" : $"{up.Minutes}m";
+        }
+    }
+
+    private string GameVersion
+    {
+        get
+        {
+            try { return GameData.Repositories.TryGetValue("ffxiv", out var repo) ? repo.Version ?? "unknown" : "unknown"; }
+            catch { return "unknown"; }
+        }
+    }
+}

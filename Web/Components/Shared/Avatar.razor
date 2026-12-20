@@ -1,0 +1,16 @@
+@* Lodestone avatar from XivAuth when we have one, initials otherwise *@
+@if (Character.AvatarUrl is { Length: > 0 } url)
+{
+    <img class="avatar" src="@url" width="@Size" height="@Size" alt="" loading="lazy" referrerpolicy="no-referrer" />
+}
+else
+{
+    <span class="avatar" style="width:@(Size)px;height:@(Size)px;font-size:@(Fmt.F(Size * 0.4))px;--hue:@Hue">@Character.Initials</span>
+}
+
+@code {
+    [Parameter, EditorRequired] public CharacterRef Character { get; set; } = null!;
+    [Parameter] public int Size { get; set; } = 28;
+    // Stable across restarts, unlike string.GetHashCode
+    private int Hue => Character.Name.Aggregate(0, (h, c) => (h * 31 + c) % 360);
+}

@@ -1,0 +1,144 @@
+@page "/admin"
+@inject GameInfo Game
+
+@if (!Ready)
+{
+    return;
+}
+
+<PageTitle>Admin · LoggingWay</PageTitle>
+
+@{
+    var t = dashboard.Totals;
+    var busiest = Math.Max(1, dashboard.Days.Max(d => d.Clears + d.Wipes));
+}
+
+<div class="stat-row">
+    <a class="stat" href="/admin/users">
+        <div class="stat-label">Users</div>
+        <div class="stat-value">@Fmt.N0(t.Users) <span class="stat-of">@t.BannedUsers banned · @t.Admins admin</span></div>
+    </a>
+    <div class="stat">
+        <div class="stat-label">Characters</div>
+        <div class="stat-value">@Fmt.N0(t.Characters) <span class="stat-of">@t.UnlinkedCharacters unlinked</span></div>
+    </div>
+    <a class="stat" href="/admin/encounters">
+        <div class="stat-label">Encounters</div>
+        <div class="stat-value">@Fmt.N0(t.Encounters) <span class="stat-of">@Fmt.N0(t.Clears) clears · @Fmt.N0(t.Wipes) wipes</span></div>
+    </a>
+    <div class="stat">
+        <div class="stat-label">Ranked parses</div>
+        <div class="stat-value">@Fmt.N0(t.RankedParses)</div>
+    </div>
+    <div class="stat">
+        <div class="stat-label">Uploads, last 24h</div>
+        <div class="stat-value">@Fmt.N0(t.Uploads24h)</div>
+    </div>
+    <div class="stat">
+        <div class="stat-label">Plugin sessions · payloads</div>
+        <div class="stat-value">@Fmt.N0(t.ActiveSessions) <span class="stat-of">@Fmt.Bytes(t.PayloadBytes)</span></div>
+    </div>
+</div>
+
+<section class="card">
+    <div class="card-head">
+        <span>Uploads per day</span>
+        <span class="legend">
+            <span><span class="sw sw-clear"></span>Clears</span>
+            <span><span class="sw sw-wipe"></span>Wipes</span>
+        </span>
+    </div>
+    <div class="admin-bars">
+        @foreach (var day in dashboard.Days)
+        {
+            var total = day.Clears + day.Wipes;
+            <div class="admin-bar" title="@day.Day.ToString("ddd MMM d", System.Globalization.CultureInfo.InvariantCulture) · @day.Clears clears · @day.Wipes wipes">
+                <div class="admin-bar-stack" style="height:@(Fmt.F(total == 0 ? 0 : Math.Max(2, 100.0 * total / busiest)))%">
+                    @if (day.Wipes > 0) { <span class="seg-wipe" style="flex:@day.Wipes"></span> }
+                    @if (day.Clears > 0) { <span class="seg-clear" style="flex:@day.Clears"></span> }
+                </div>
+                <span class="admin-bar-label">@day.Day.ToString("dd", System.Globalization.CultureInfo.InvariantCulture)</span>
+            </div>
+        }
+    </div>
+    <details class="admin-table-view">
+        <summary class="muted small">Show as table</summary>
+        <table class="table">
+            <thead><tr><th>Day</th><th class="num">Clears</th><th class="num">Wipes</th></tr></thead>
+            <tbody>
+                @foreach (var day in dashboard.Days)
+                {
+                    <tr><td>@day.Day.ToString("ddd MMM d", System.Globalization.CultureInfo.InvariantCulture)</td><td class="num">@day.Clears</td><td class="num">@day.Wipes</td></tr>
+                }
+            </tbody>
+        </table>
+    </details>
+</section>
+
+<div class="two-col">
+    <section class="card table-card">
+        <div class="card-head"><span>Most uploaded duties</span></div>
+        @if (dashboard.Duties.Count == 0)
+        {
+            <div class="empty">No encounters yet.</div>
+        }
+        else
+        {
+            <table class="table">
+                <thead><tr><th>Duty</th><th class="num">Encounters</th><th class="num">Clears</th><th class="num">Last</th></tr></thead>
+                <tbody>
+                    @foreach (var d in dashboard.Duties)
+                    {
+                        var duty = Game.Duty(d.CfcId);
+                        <tr>
+                            <td>
+                                <a class="duty-inline" href="/admin/encounters?cfc=@d.CfcId">
+                                    <span class="duty-thumb" style="background-image:url('@duty.Banner')"></span>
+                                    <span><b>@duty.ShortName</b> <span class="muted small">@duty.Name</span></span>
+                                </a>
+                            </td>
+                            <td class="num">@Fmt.N0(d.Encounters)</td>
+                            <td class="num">@Fmt.N0(d.Clears)</td>
+                            <td class="num muted">@Fmt.Ago(d.Last)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </section>
+
+    <section class="card table-card">
+        <div class="card-head"><span>Top uploaders</span></div>
+        @if (dashboard.TopUploaders.Count == 0)
+        {
+            <div class="empty">No uploads yet.</div>
+        }
+        else
+        {
+            <table class="table">
+                <thead><tr><th>User</th><th class="num">Encounters</th><th class="num">Last upload</th></tr></thead>
+                <tbody>
+                    @foreach (var u in dashboard.TopUploaders)
+                    {
+                        <tr>
+                            <td><AdminUserLink Id="u.Id" Label="@u.Label" Banned="u.Banned" IsAdmin="u.IsAdmin" /></td>
+                            <td class="num">@Fmt.N0(u.Encounters)</td>
+                            <td class="num muted">@(u.LastUpload is { } last ? Fmt.Ago(last) : "")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </section>
+</div>
+
+<section class="card table-card">
+    <div class="card-head"><span>Recent admin actions</span><a class="link" href="/admin/log">Full log →</a></div>
+    <AdminLogTable Rows="dashboard.Log" />
+</section>
+
+@code {
+    private AdminDashboard dashboard = null!;
+
+    protected override async Task LoadAsync(CancellationToken ct) => dashboard = await Data.DashboardAsync(ct);
+}

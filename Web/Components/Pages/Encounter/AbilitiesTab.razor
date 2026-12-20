@@ -1,0 +1,69 @@
+@{
+    var abilities = Report.Analysis.Abilities;
+    var rows = (Sort ?? "damage") switch
+    {
+        "casts" => abilities.OrderByDescending(a => a.Casts),
+        "hits" => abilities.OrderByDescending(a => a.Hits),
+        "crit" => abilities.OrderByDescending(a => a.CritRate ?? -1),
+        "dh" => abilities.OrderByDescending(a => a.DhRate ?? -1),
+        "avg" => abilities.OrderByDescending(a => a.Average),
+        _ => abilities.OrderByDescending(a => a.Damage),
+    };
+    var max = abilities.Count > 0 ? abilities.Max(a => a.Damage) : 1;
+}
+
+<section class="card table-card">
+    <div class="card-head">
+        <span>Damage done by ability</span>
+        <span class="muted">@Fmt.N0(Report.Analysis.TotalDamage) total · pets and damage over time included</span>
+    </div>
+    @if (abilities.Count == 0)
+    {
+        <div class="empty">No damage was dealt in this pull.</div>
+    }
+    else
+    {
+        <table class="table table-abilities">
+            <thead>
+                <tr>
+                    <th>Ability</th>
+                    <SortHeader Key="damage" Current="Sort" Label="Damage" Base="@Base" Wide="true" />
+                    <SortHeader Key="casts" Current="Sort" Label="Casts" Base="@Base" />
+                    <SortHeader Key="hits" Current="Sort" Label="Hits" Base="@Base" />
+                    <SortHeader Key="crit" Current="Sort" Label="Crit %" Base="@Base" />
+                    <SortHeader Key="dh" Current="Sort" Label="DH %" Base="@Base" />
+                    <SortHeader Key="avg" Current="Sort" Label="Avg hit" Base="@Base" />
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var a in rows)
+                {
+                    <tr>
+                        <td>
+                            <span class="ability">
+                                <img src="@a.Icon" width="22" height="22" alt="" />
+                                <span>@a.Name</span>
+                                @if (a.Tag is not null) { <span class="tag">@a.Tag</span> }
+                            </span>
+                        </td>
+                        <td class="dmg-cell">
+                            <span class="dmg-bar" style="width:@(Fmt.F((double)a.Damage / Math.Max(1, max) * 100))%"></span>
+                            <span class="dmg-text"><b>@Fmt.Pct(a.Share)</b> <span class="muted">@Fmt.N0(a.Damage)</span></span>
+                        </td>
+                        <td class="num">@(a.Casts > 0 ? a.Casts.ToString() : "—")</td>
+                        <td class="num">@a.Hits</td>
+                        <td class="num">@(a.CritRate is { } c ? Fmt.Pct(c) : "—")</td>
+                        <td class="num">@(a.DhRate is { } d ? Fmt.Pct(d) : "—")</td>
+                        <td class="num">@Fmt.N0(a.Average)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public EncounterReport Report { get; set; } = null!;
+    [Parameter] public string? Sort { get; set; }
+    private string Base => $"/encounters/{Report.EncounterId}/abilities";
+}

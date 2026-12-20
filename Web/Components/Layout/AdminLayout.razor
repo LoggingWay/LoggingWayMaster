@@ -1,0 +1,35 @@
+@inherits LayoutComponentBase
+@layout MainLayout
+@inject WebSession Session
+@inject NavigationManager Nav
+
+@* The tabs only show to admins, the page itself turns everyone else away with a 404 *@
+@if (isAdmin)
+{
+    <div class="admin-head">
+        <div>
+            <div class="eyebrow">Admin</div>
+            <nav class="tabs admin-tabs">
+                <NavLink href="/admin" Match="NavLinkMatch.All">Dashboard</NavLink>
+                <NavLink href="/admin/users">Users</NavLink>
+                <NavLink href="/admin/encounters">Encounters</NavLink>
+                <NavLink href="/admin/maintenance">Maintenance</NavLink>
+                <NavLink href="/admin/log">Audit log</NavLink>
+            </nav>
+        </div>
+    </div>
+    @if (Message is { } message)
+    {
+        <div class="notice">@message</div>
+    }
+}
+@Body
+
+@code {
+    private bool isAdmin;
+
+    protected override async Task OnParametersSetAsync() => isAdmin = (await Session.GetUserAsync())?.IsAdmin == true;
+
+    // Set by AdminEndpoints when an action redirects back here
+    private string? Message => Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(new Uri(Nav.Uri).Query).TryGetValue("msg", out var msg) ? msg.ToString() : null;
+}

@@ -1,4 +1,4 @@
-REST backend for the [LoggingWay plugin](https://github.com/LoggingWay/LoggingWayPlugin). All routes live under `/api/v1/`.
+REST backend for the [LoggingWay plugin](https://github.com/LoggingWay/LoggingWayPlugin), and the LoggingWay website. API routes live under `/api/v1/`, the website is served from the same process.
 
 ## Setup
 ```
@@ -48,3 +48,26 @@ dotnet ef migrations add <Name> --context PostgresDbContext --output-dir Migrati
 The plugin never talks to XivAuth directly. It opens `auth/xivauth/authorize` with a loopback redirect and a PKCE challenge, we bounce through XivAuth
 (which calls back `auth/xivauth/callback`), then hand the plugin a one-time code that it redeems on `auth/token` for an access/refresh token pair.
 `me/characters/enroll` redeems the same kind of code to resync characters from XivAuth.
+
+## Website
+Static server rendered Blazor components in `Web/`, styles in `wwwroot/app.css`. Pages: home, leaderboards, character profiles and
+encounter reports (overview, abilities, timeline, PScore). Reports are derived from the stored MessagePack payload by `Web/Reports/EncounterAnalysis.cs`
+and cached in memory; encounters uploaded before the MessagePack format only show their totals.
+
+Game names, icons and the loading screen backgrounds are read from the game files through Lumina, so `Lumina:GameDataPath` must point at a game install's `sqpack` folder.
+
+Visitors sign in with XivAuth through `GET /web/login`, which reuses the plugin's `auth/xivauth/callback` (no extra redirect URI to register) and ends with a cookie.
+The cookie is protected with ASP.NET Core data protection: when running in a container or on several instances, persist the key ring
+(`AddDataProtection().PersistKeysTo...`) or everyone is signed out on restart.
+
+Leaderboards, profiles and encounter reports are public. A character's recent pulls (wipes included) are only listed to its owner.
+
+## Admin panel
+`/admin` (dashboard, users, encounters, maintenance, audit log) is only reachable by users with `is_admin`, everyone else gets a 404.
+The app never grants the first admin, promote yourself once you have signed in on the website:
+```sql
+UPDATE users SET is_admin = true WHERE id = '<your user id>';  -- SQLite: is_admin = 1
+```
+Further admins can then be appointed from the panel. Admins can ban/unban (bans revoke plugin sessions and drop the user's parses from
+the rankings), delete users or single encounters, unlink characters, download raw payloads, and reprocess encounters through the current
+stats/PScore code (one at a time, or all of them in the background after a formula change). Every action is recorded in `admin_log`.

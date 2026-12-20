@@ -13,6 +13,7 @@ public abstract class LoggingwayDbContext(DbContextOptions options) : DbContext(
     public DbSet<Session> Sessions => Set<Session>();
     public DbSet<Encounter> Encounters => Set<Encounter>();
     public DbSet<EncounterPlayerStat> EncounterPlayerStats => Set<EncounterPlayerStat>();
+    public DbSet<AdminLogEntry> AdminLog => Set<AdminLogEntry>();
 
     protected override void OnConfiguring(DbContextOptionsBuilder options) => options.UseSnakeCaseNamingConvention();
 
@@ -50,6 +51,12 @@ public abstract class LoggingwayDbContext(DbContextOptions options) : DbContext(
         {
             e.HasOne(s => s.Encounter).WithMany(en => en.PlayerStats).HasForeignKey(s => s.EncounterId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(s => s.Character).WithMany().HasForeignKey(s => s.CharacterId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        b.Entity<AdminLogEntry>(e =>
+        {
+            e.ToTable("admin_log");
+            e.HasIndex(l => l.At);
         });
     }
 

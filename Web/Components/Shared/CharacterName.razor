@@ -1,0 +1,26 @@
+@{
+    RenderFragment content = @<text>
+        <Avatar Character="Character" Size="@AvatarSize" />
+        <span class="charname-text">
+            <span class="charname-name">@Character.Name</span>
+            @if (ShowWorld && Character.World.Length > 0)
+            {
+                <span class="charname-world">@Character.World <span class="muted">(@Character.DataCenter)</span></span>
+            }
+        </span>
+    </text>;
+}
+@if (Character.Id is { } id)
+{
+    <a class="charname" href="/characters/@id">@content</a>
+}
+else
+{
+    <span class="charname">@content</span>
+}
+
+@code {
+    [Parameter, EditorRequired] public CharacterRef Character { get; set; } = null!;
+    [Parameter] public bool ShowWorld { get; set; } = true;
+    [Parameter] public int AvatarSize { get; set; } = 22;
+}

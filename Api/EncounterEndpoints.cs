@@ -110,29 +110,10 @@ public static class EncounterEndpoints
         if (character is null)
             return ApiResults.Error(422, $"{upload.Player.Name} is not one of your registered characters, enroll your characters before uploading encounters");
 
-        var duration = upload.Info.DurationMs / 1000.0;
-        var totals = EncounterStats.Compute(upload);
-        var encounter = new DbEncounter
-        {
-            UploadedBy = userId,
-            CfcId = (int)ResolveCfcId(upload.Info, gameData),
-            Outcome = upload.Info.Outcome,
-            Payload = payload,
-            PayloadHash = hash,
-        };
-        encounter.PlayerStats.Add(new EncounterPlayerStat
-        {
-            CharacterId = character.Id,
-            PlayerName = character.Name,
-            JobId = upload.Player.ClassJob,
-            TotalDamage = totals.Damage,
-            TotalHealing = totals.Healing,
-            TotalHits = totals.Hits,
-            TotalCrits = totals.Crits,
-            TotalDirectHits = totals.DirectHits,
-            DurationSeconds = duration,
-            PScore = PScore.Compute(upload, duration, gameData),
-        });
+        var encounter = new DbEncounter { UploadedBy = userId, Payload = payload, PayloadHash = hash };
+        var stat = new EncounterPlayerStat { CharacterId = character.Id, PlayerName = character.Name };
+        EncounterProcessing.Apply(upload, encounter, stat, gameData);
+        encounter.PlayerStats.Add(stat);
 
         db.Encounters.Add(encounter);
         try
@@ -196,15 +177,6 @@ public static class EncounterEndpoints
         var world = gameData.GetExcelSheet<Lumina.Excel.Sheets.World>()!.TryGetRow(player.HomeWorld, out var row) ? row.Name.ExtractText() : null;
         var characters = await db.Characters.Where(c => c.UserId == userId && c.Name == player.Name).ToListAsync(ct);
         return characters.FirstOrDefault(c => string.Equals(c.HomeWorld, world, StringComparison.OrdinalIgnoreCase));
-    }
-
-    // The plugin sometimes sends cfc_id 0 (seen on Doma Castle and Akh Afah HM), but the game links each duty territory to its content finder entry
-    private static uint ResolveCfcId(EncounterInfo info, GameData gameData)
-    {
-        if (info.CfcId != 0)
-            return info.CfcId;
-        var territories = gameData.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>()!;
-        return territories.TryGetRow(info.TerritoryType, out var row) ? row.ContentFinderCondition.RowId : 0;
     }
 
     private static async Task<IResult> GetJob(string jobId, ClaimsPrincipal principal, LoggingwayDbContext db, CancellationToken ct)

@@ -1,0 +1,106 @@
+@* Server rendered SVG, hover readouts are pure CSS so the chart costs no JavaScript *@
+@if (Analysis.DpsSeries.Length == 0 || Analysis.Duration <= 0)
+{
+    <div class="empty">No damage to chart.</div>
+    return;
+}
+@{
+    var series = Analysis.DpsSeries;
+    var duration = Analysis.Duration;
+    var step = EncounterAnalysis.BucketSeconds;
+    // Light smoothing reads better than raw 5s buckets
+    var smooth = series.Select((_, i) => series.Skip(Math.Max(0, i - 1)).Take(i == 0 ? 2 : 3).Average()).ToArray();
+    var average = series.Sum() * step / duration;
+    // Four gridlines on a round step
+    var peak = Math.Max(1, smooth.Max());
+    var gridStep = NiceStep(peak * 1.1 / 4);
+    var yMax = gridStep * 4;
+    double X(double t) => PadL + Math.Min(t, duration) / duration * (W - PadL - PadR);
+    double Y(double v) => PadT + (1 - v / yMax) * (H - PadT - PadB);
+    var points = smooth.Select((v, i) => (X(Math.Min(duration, i * step + step / 2)), Y(v))).ToList();
+    var line = "M" + string.Join(" L", points.Select(p => $"{Fmt.F(p.Item1)},{Fmt.F(p.Item2)}"));
+    var area = $"{line} L{Fmt.F(points[^1].Item1)},{Fmt.F(Y(0))} L{Fmt.F(points[0].Item1)},{Fmt.F(Y(0))} Z";
+    var avgY = Y(average);
+    // Minute labels, every few minutes on long fights
+    var labelEvery = duration > 900 ? 300 : duration > 420 ? 120 : 60;
+}
+
+<svg class="chart" viewBox="0 0 @W @H" role="img" aria-label="DPS over time">
+    <defs>
+        <linearGradient id="dps-fill" x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.4" />
+            <stop offset="100%" stop-color="var(--accent)" stop-opacity="0.02" />
+        </linearGradient>
+        <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <rect width="6" height="6" fill="rgba(255,255,255,0.02)" />
+            <line x1="0" y1="0" x2="0" y2="6" stroke="rgba(255,255,255,0.09)" stroke-width="2" />
+        </pattern>
+    </defs>
+
+    @for (var i = 0; i <= 4; i++)
+    {
+        var v = gridStep * i;
+        @* Wrapped in <g>: a bare <text> in a code block is Razor's own text tag *@
+        <g>
+            <line class="grid" x1="@PadL" x2="@(W - PadR)" y1="@Fmt.F(Y(v))" y2="@Fmt.F(Y(v))" />
+            <text class="axis" x="@(PadL - 8)" y="@Fmt.F(Y(v) + 4)" text-anchor="end">@AxisLabel(v)</text>
+        </g>
+    }
+    @for (var t = 0; t <= duration; t += labelEvery)
+    {
+        <g><text class="axis" x="@Fmt.F(X(t))" y="@(H - 6)" text-anchor="middle">@Fmt.Time(t)</text></g>
+    }
+
+    @foreach (var b in Analysis.BuffBands)
+    {
+        <rect class="buff-band" x="@Fmt.F(X(b.Start))" y="@PadT" width="@Fmt.F(X(b.End) - X(b.Start))" height="@(H - PadT - PadB)" />
+    }
+    @foreach (var d in Analysis.Downtime)
+    {
+        <rect fill="url(#hatch)" x="@Fmt.F(X(d.Start))" y="@PadT" width="@Fmt.F(X(d.End) - X(d.Start))" height="@(H - PadT - PadB)" />
+    }
+
+    <path d="@area" fill="url(#dps-fill)" />
+    <path d="@line" class="dps-line" />
+
+    <line class="avg-line" x1="@PadL" x2="@(W - PadR)" y1="@Fmt.F(avgY)" y2="@Fmt.F(avgY)" />
+    <text class="avg-label" x="@(PadL + 6)" y="@Fmt.F(avgY - 6)">avg @Fmt.N0(average)</text>
+
+    @for (var i = 0; i < series.Length; i++)
+    {
+        var x0 = X(i * step);
+        var x1 = X(Math.Min(duration, (i + 1) * step));
+        var (px, py) = points[i];
+        var tipX = Math.Clamp(px - 60, PadL, W - PadR - 120);
+        <g class="hover">
+            <rect class="hover-hit" x="@Fmt.F(x0)" y="@PadT" width="@Fmt.F(x1 - x0)" height="@(H - PadT - PadB)" />
+            <g class="hover-tip">
+                <line x1="@Fmt.F(px)" x2="@Fmt.F(px)" y1="@PadT" y2="@(H - PadB)" />
+                <circle cx="@Fmt.F(px)" cy="@Fmt.F(py)" r="3" />
+                <rect class="tip-box" x="@Fmt.F(tipX)" y="@(PadT + 2)" width="120" height="36" rx="2" />
+                <text class="tip-time" x="@Fmt.F(tipX + 8)" y="@(PadT + 16)">@Fmt.Time(i * step) – @Fmt.Time(Math.Min(duration, (i + 1) * step))</text>
+                <text class="tip-value" x="@Fmt.F(tipX + 8)" y="@(PadT + 31)">@Fmt.N0(series[i]) DPS</text>
+            </g>
+        </g>
+    }
+</svg>
+
+@code {
+    [Parameter, EditorRequired] public EncounterAnalysis Analysis { get; set; } = null!;
+    private const int W = 960, H = 220, PadL = 44, PadR = 12, PadT = 10, PadB = 22;
+
+    // 1, 2 or 5 times a power of ten
+    private static double NiceStep(double raw)
+    {
+        var magnitude = Math.Pow(10, Math.Floor(Math.Log10(Math.Max(raw, 1))));
+        var normalized = raw / magnitude;
+        return (normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10) * magnitude;
+    }
+
+    private static string AxisLabel(double v) => v switch
+    {
+        0 => "0",
+        >= 1000 => Fmt.F(v / 1000) + "k",
+        _ => Fmt.F(v),
+    };
+}

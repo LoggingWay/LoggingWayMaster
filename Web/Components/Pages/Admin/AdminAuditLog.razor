@@ -1,0 +1,21 @@
+@page "/admin/log"
+
+@if (!Ready)
+{
+    return;
+}
+
+<PageTitle>Audit log · Admin · LoggingWay</PageTitle>
+
+<section class="card table-card">
+    <AdminLogTable Rows="log.Rows" />
+    <Pager Page="log.Page" Pages="log.Pages" Total="log.Total" Noun="entries" />
+</section>
+
+@code {
+    [SupplyParameterFromQuery(Name = "page")] public int? PageNumber { get; set; }
+
+    private AdminPage<AdminLogRow> log = null!;
+
+    protected override async Task LoadAsync(CancellationToken ct) => log = await Data.LogAsync(null, Math.Max(1, PageNumber ?? 1), 100, ct);
+}

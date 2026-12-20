@@ -1,0 +1,107 @@
+@inject GameInfo Game
+
+@if (!Report.Clear || Report.PScore is not { } score)
+{
+    <section class="card">
+        <div class="empty">
+            @if (!Report.Clear)
+            {
+                <b>Wipes don't get a PScore.</b><br />
+                <text>Only clears are scored and ranked. The timeline and abilities of this pull are still there to review.</text>
+            }
+            else
+            {
+                <b>This clear has no PScore.</b><br />
+                <text>A score needs at least one hit landed without a potion or Weakness, to measure your stats against.</text>
+            }
+        </div>
+    </section>
+    return;
+}
+
+@{
+    const double R = 70;
+    var circumference = 2 * Math.PI * R;
+    var ranked = RanksLoaded && Report.Rankable;
+    // The score itself has no upper bound, the ring shows where it places
+    var dash = ranked ? circumference * Report.Percentile / 100 : 0;
+    var analysis = Report.Analysis;
+    var jobName = Game.Job(Report.JobId).Name;
+}
+
+<div class="two-col pscore-top">
+    <section class="card pscore-card">
+        <svg class="ring" viewBox="0 0 180 180" width="150" height="150">
+            <circle cx="90" cy="90" r="@Fmt.F(R)" class="ring-track" />
+            @if (ranked)
+            {
+                <circle cx="90" cy="90" r="@Fmt.F(R)" class="ring-fill @Fmt.ParseClass(Report.Percentile)"
+                        stroke-dasharray="@Fmt.F(dash) @Fmt.F(circumference)" transform="rotate(-90 90 90)" />
+            }
+            <text x="90" y="92" text-anchor="middle" class="ring-value">@Fmt.N1(score)</text>
+            <text x="90" y="116" text-anchor="middle" class="ring-label">PScore</text>
+        </svg>
+        <div>
+            @if (!RanksLoaded)
+            {
+                <span class="skeleton"></span>
+            }
+            else if (!Report.Rankable)
+            {
+                <div class="pscore-percentile p-grey">Not ranked</div>
+                <p class="muted">Only clears by registered characters of accounts in good standing are ranked.</p>
+            }
+            else
+            {
+                <div class="pscore-percentile @Fmt.ParseClass(Report.Percentile)">@Fmt.Ordinal(Report.Percentile) percentile</div>
+                <p class="muted">Rank #@Report.Rank of @Fmt.N0(Report.Total) ranked @jobName parses on this duty, #@Report.GlobalRank of @Fmt.N0(Report.GlobalTotal) across every job.</p>
+            }
+        </div>
+    </section>
+
+    <section class="card">
+        <div class="card-head"><span>How it's computed</span></div>
+        <ol class="steps">
+            <li><b>Every hit is turned back into potency.</b> Your stats are divided out, so gear doesn't decide the score.</li>
+            <li><b>Other people's buffs are removed.</b> What raid buffs added to your hits doesn't count towards you.</li>
+            <li><b>What's left is potency per second.</b> It reflects your rotation, uptime and buff alignment, and compares within a job.</li>
+        </ol>
+        <div class="baseline muted">Your stats were measured on @analysis.BaselineHits @(analysis.BaselineHits == 1 ? "hit" : "hits") that landed without a potion or Weakness.</div>
+    </section>
+</div>
+
+<section class="card table-card">
+    <div class="card-head">
+        <span>Damage under party buffs</span>
+        <span class="muted">@Fmt.Pct(analysis.UnderPartyBuffs) of your damage landed under at least one</span>
+    </div>
+    @if (analysis.BuffShares.Count == 0)
+    {
+        <div class="empty">None of your hits landed under someone else's buff.</div>
+    }
+    else
+    {
+        <table class="table">
+            <thead><tr><th>Buff</th><th class="wide">Share of your damage under it</th><th class="num">Hits</th><th class="num">Damage</th></tr></thead>
+            <tbody>
+                @foreach (var b in analysis.BuffShares)
+                {
+                    <tr>
+                        <td><span class="ability"><img src="@b.Icon" width="22" height="22" alt="" /> @b.Name</span></td>
+                        <td class="dmg-cell">
+                            <span class="dmg-bar dmg-bar-muted" style="width:@(Fmt.F(b.Share / Math.Max(analysis.BuffShares[0].Share, 1e-9) * 100))%"></span>
+                            <span class="dmg-text">@Fmt.Pct(b.Share)</span>
+                        </td>
+                        <td class="num">@b.Hits</td>
+                        <td class="num">@Fmt.N0(b.Damage)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public EncounterReport Report { get; set; } = null!;
+    [Parameter] public bool RanksLoaded { get; set; }
+}

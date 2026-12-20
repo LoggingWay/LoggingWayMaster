@@ -1,0 +1,15 @@
+@inject GameInfo Game
+@{ var job = Game.Job(JobId); }
+<span class="job @job.RoleClass" title="@job.Name">
+    <img src="@job.Icon" width="@Size" height="@Size" alt="@job.Abbreviation" loading="lazy" />
+    @if (ShowName)
+    {
+        <span class="job-name">@job.Name</span>
+    }
+</span>
+
+@code {
+    [Parameter] public uint JobId { get; set; }
+    [Parameter] public int Size { get; set; } = 22;
+    [Parameter] public bool ShowName { get; set; }
+}

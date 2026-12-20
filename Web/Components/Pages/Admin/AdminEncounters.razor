@@ -1,0 +1,60 @@
+@page "/admin/encounters"
+@inject GameInfo Game
+
+@if (!Ready)
+{
+    return;
+}
+
+<PageTitle>Encounters · Admin · LoggingWay</PageTitle>
+
+<form class="admin-filters" method="get" action="/admin/encounters">
+    <input class="input input-small" type="number" name="cfc" value="@Cfc" placeholder="Duty id (cfc)" min="0" />
+    <select class="input" name="outcome">
+        <option value="" selected="@(Outcome is null)">Clears and wipes</option>
+        <option value="clear" selected="@(Outcome == "clear")">Clears</option>
+        <option value="wipe" selected="@(Outcome == "wipe")">Wipes</option>
+    </select>
+    <input class="input" type="text" name="user" value="@User" placeholder="Uploader user id" />
+    <input class="input input-small" type="number" name="character" value="@Character" placeholder="Character id" min="0" />
+    <button class="btn btn-small" type="submit">Filter</button>
+    @if (Cfc is not null || Outcome is not null || User is not null || Character is not null)
+    {
+        <a class="link" href="/admin/encounters">Clear</a>
+    }
+</form>
+
+@if (Cfc is { } cfc)
+{
+    var duty = Game.Duty((uint)cfc);
+    <div class="muted">Showing <b>@duty.Name</b> · <a class="link" href="/leaderboards/@cfc">leaderboard</a></div>
+}
+
+<section class="card table-card">
+    <AdminEncounterTable Rows="encounters.Rows" />
+    <Pager Page="encounters.Page" Pages="encounters.Pages" Total="encounters.Total" Noun="encounters" />
+</section>
+
+@code {
+    [SupplyParameterFromQuery(Name = "cfc")] public int? Cfc { get; set; }
+    [SupplyParameterFromQuery(Name = "outcome")] public string? Outcome { get; set; }
+    [SupplyParameterFromQuery(Name = "user")] public string? User { get; set; }
+    [SupplyParameterFromQuery(Name = "character")] public long? Character { get; set; }
+    [SupplyParameterFromQuery(Name = "page")] public int? PageNumber { get; set; }
+
+    private AdminPage<AdminEncounterRow> encounters = null!;
+
+    protected override async Task LoadAsync(CancellationToken ct)
+    {
+        Cfc = Cfc is > 0 ? Cfc : null;
+        Outcome = Outcome is "clear" or "wipe" ? Outcome : null;
+        User = Guid.TryParse(User, out _) ? User : null;
+        Character = Character is > 0 ? Character : null;
+        var filter = new EncounterFilter(
+            Cfc,
+            Outcome switch { "clear" => EncounterOutcome.Clear, "wipe" => EncounterOutcome.Wipe, _ => null },
+            User is null ? null : Guid.Parse(User),
+            Character);
+        encounters = await Data.EncountersAsync(filter, PageNumber ?? 1, ct);
+    }
+}

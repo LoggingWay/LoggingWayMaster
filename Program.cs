@@ -1,6 +1,7 @@
 using LoggingWayMaster.Api;
 using LoggingWayMaster.Auth;
 using LoggingWayMaster.Data;
+using LoggingWayMaster.Web;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
@@ -27,6 +28,7 @@ public class Program
         // Encounter uploads come brotli compressed
         builder.Services.AddRequestDecompression();
         builder.Services.AddLoggingwayRateLimiting();
+        builder.Services.AddLoggingwayWeb();
 
         var app = builder.Build();
 
@@ -38,10 +40,12 @@ public class Program
         // Between the two, so limits are per user where there is one and rejected requests never reach a handler
         app.UseRateLimiter();
         app.UseAuthorization();
+        app.UseAntiforgery();
 
         var api = app.MapGroup("api/v1");
         api.MapAuthEndpoints();
         api.MapEncounterEndpoints();
+        app.MapLoggingwayWeb();
 
         app.Run();
     }

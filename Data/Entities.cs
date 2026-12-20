@@ -6,6 +6,8 @@ public class User
 {
     public Guid Id { get; set; } // XivAuth user id
     public bool Banned { get; set; }
+    // Opens the admin panel. Never granted by the app, promote with SQL: UPDATE users SET is_admin = true WHERE id = '...'
+    public bool IsAdmin { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public List<Character> Characters { get; set; } = [];
@@ -79,4 +81,15 @@ public class EncounterPlayerStat
 
     public Encounter Encounter { get; set; } = null!;
     public Character? Character { get; set; }
+}
+
+// What admins did, kept after the admin or the target is deleted so no foreign keys
+public class AdminLogEntry
+{
+    public long Id { get; set; }
+    public Guid AdminId { get; set; }
+    public string Action { get; set; } = null!;
+    public string? Target { get; set; }
+    public string? Details { get; set; }
+    public DateTime At { get; set; } = DateTime.UtcNow;
 }
