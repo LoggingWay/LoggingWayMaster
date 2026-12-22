@@ -1,0 +1,72 @@
+@page "/admin/users"
+
+@if (!Ready)
+{
+    return;
+}
+
+<PageTitle>Users · Admin · LoggingWay</PageTitle>
+
+<form class="admin-filters" method="get" action="/admin/users">
+    <input class="input" type="search" name="q" value="@Q" placeholder="Character name, Lodestone id or user id" />
+    <select class="input" name="filter">
+        <option value="" selected="@(Filter is null)">All users</option>
+        <option value="uploaders" selected="@(Filter == "uploaders")">With uploads</option>
+        <option value="banned" selected="@(Filter == "banned")">Banned</option>
+        <option value="admins" selected="@(Filter == "admins")">Admins</option>
+    </select>
+    <button class="btn btn-small" type="submit">Search</button>
+    @if (Q is not null || Filter is not null)
+    {
+        <a class="link" href="/admin/users">Clear</a>
+    }
+</form>
+
+<section class="card table-card">
+    @if (users.Rows.Count == 0)
+    {
+        <div class="empty">No user matches.</div>
+    }
+    else
+    {
+        <table class="table">
+            <thead><tr><th>User</th><th>Characters</th><th class="num">Encounters</th><th class="num">Last upload</th><th class="num">Joined</th></tr></thead>
+            <tbody>
+                @foreach (var u in users.Rows)
+                {
+                    <tr>
+                        <td><AdminUserLink Id="u.Id" Label="@u.Label" Banned="u.Banned" IsAdmin="u.IsAdmin" /></td>
+                        <td>
+                            <span class="admin-chars">
+                                @foreach (var c in u.Characters)
+                                {
+                                    <CharacterName Character="c" AvatarSize="18" />
+                                }
+                                @if (u.Characters.Count == 0) { <span class="muted">none</span> }
+                            </span>
+                        </td>
+                        <td class="num"><a class="link-quiet" href="/admin/encounters?user=@u.Id">@Fmt.N0(u.Encounters)</a></td>
+                        <td class="num muted">@(u.LastUpload is { } last ? Fmt.Ago(last) : "")</td>
+                        <td class="num muted">@Fmt.Ago(u.CreatedAt)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+    <Pager Page="users.Page" Pages="users.Pages" Total="users.Total" Noun="users" />
+</section>
+
+@code {
+    [SupplyParameterFromQuery(Name = "q")] public string? Q { get; set; }
+    [SupplyParameterFromQuery(Name = "filter")] public string? Filter { get; set; }
+    [SupplyParameterFromQuery(Name = "page")] public int? PageNumber { get; set; }
+
+    private AdminPage<AdminUserRow> users = null!;
+
+    protected override async Task LoadAsync(CancellationToken ct)
+    {
+        Q = string.IsNullOrWhiteSpace(Q) ? null : Q;
+        Filter = string.IsNullOrEmpty(Filter) ? null : Filter;
+        users = await Data.UsersAsync(Q, Filter, PageNumber ?? 1, ct);
+    }
+}

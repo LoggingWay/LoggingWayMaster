@@ -1,0 +1,39 @@
+@if (Rows.Count == 0)
+{
+    <div class="empty">Nothing logged yet.</div>
+}
+else
+{
+    <table class="table">
+        <thead><tr><th>When</th><th>Admin</th><th>Action</th><th>Target</th><th>Details</th></tr></thead>
+        <tbody>
+            @foreach (var l in Rows)
+            {
+                <tr>
+                    <td class="num muted" title="@l.At.ToString("u", System.Globalization.CultureInfo.InvariantCulture)">@Fmt.Ago(l.At)</td>
+                    <td><a class="link-quiet" href="/admin/users/@l.AdminId">@l.AdminLabel</a></td>
+                    <td><code>@l.Action</code></td>
+                    <td>
+                        @if (Guid.TryParse(l.Target, out var userId))
+                        {
+                            <a class="link" href="/admin/users/@userId">@l.Target[..8]</a>
+                        }
+                        else if (l.Action.StartsWith("encounter.") && l.Action != "encounter.delete")
+                        {
+                            <a class="link" href="/encounters/@l.Target">@l.Target</a>
+                        }
+                        else
+                        {
+                            <span class="muted">@l.Target</span>
+                        }
+                    </td>
+                    <td class="muted">@l.Details</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<AdminLogRow> Rows { get; set; } = [];
+}

@@ -1,0 +1,54 @@
+@inject GameInfo Game
+
+@if (Rows.Count == 0)
+{
+    <div class="empty">No encounters.</div>
+}
+else
+{
+    <table class="table">
+        <thead>
+            <tr>
+                <th class="num">#</th><th>Uploaded</th><th>Duty</th><th>Outcome</th>
+                @if (ShowUploader) { <th>Uploader</th> }
+                <th>Player</th><th class="num">Duration</th><th class="num">PScore</th><th class="num">Payload</th><th class="admin-cell">Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var e in Rows)
+            {
+                <tr>
+                    <td class="num"><a class="link" href="/encounters/@e.Id">@e.Id</a></td>
+                    <td class="muted" title="@e.UploadedAt.ToString("u", System.Globalization.CultureInfo.InvariantCulture)">@Fmt.Ago(e.UploadedAt)</td>
+                    <td><a class="link-quiet" href="/admin/encounters?cfc=@e.CfcId">@Game.Duty(e.CfcId).ShortName</a></td>
+                    <td><span class="tag @(e.Outcome == EncounterOutcome.Clear ? "tag-clear" : "tag-wipe")">@e.Outcome</span></td>
+                    @if (ShowUploader)
+                    {
+                        <td><AdminUserLink Id="e.UploadedBy" Label="@e.UploaderLabel" Banned="e.UploaderBanned" /></td>
+                    }
+                    <td>
+                        @if (e.Character is { } c)
+                        {
+                            <span class="name-cell"><JobIcon JobId="e.JobId" Size="18" /><CharacterName Character="c" ShowWorld="false" AvatarSize="18" /></span>
+                        }
+                    </td>
+                    <td class="num muted">@Fmt.Time(e.Duration)</td>
+                    <td class="num">@(e.PScore is { } score ? Fmt.N1(score) : "–")</td>
+                    <td class="num muted" title="@(e.Deduplicated ? "" : "Uploaded before deduplication")">@Fmt.Bytes(e.PayloadBytes)</td>
+                    <td class="admin-cell">
+                        <span class="admin-actions admin-actions-row">
+                            <a class="btn btn-small" href="/web/admin/encounters/@e.Id/payload" data-enhance-nav="false" title="Download the raw MessagePack upload">Raw</a>
+                            <AdminAction Action="@($"/web/admin/encounters/{e.Id}/reprocess")" Label="Reprocess" />
+                            <AdminAction Action="@($"/web/admin/encounters/{e.Id}/delete")" Label="Delete" Confirm="true" Danger="true" />
+                        </span>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<AdminEncounterRow> Rows { get; set; } = [];
+    [Parameter] public bool ShowUploader { get; set; } = true;
+}

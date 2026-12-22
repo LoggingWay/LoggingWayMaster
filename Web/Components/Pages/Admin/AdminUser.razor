@@ -1,0 +1,139 @@
+@page "/admin/users/{Id:guid}"
+
+@if (!Ready)
+{
+    return;
+}
+
+@if (detail is null)
+{
+    <PageTitle>Not found · Admin · LoggingWay</PageTitle>
+    <EmptyPage Title="No such user">
+        <p class="muted">This user does not exist, or was deleted.</p>
+    </EmptyPage>
+    return;
+}
+
+@{
+    var u = detail.User;
+    var self = u.Id == Me.Id;
+}
+
+<PageTitle>@u.Label · Admin · LoggingWay</PageTitle>
+
+<div class="card admin-user-head">
+    <div>
+        <h1>
+            @u.Label
+            @if (u.Banned) { <span class="tag tag-wipe">Banned</span> }
+            @if (u.IsAdmin) { <span class="tag">Admin</span> }
+            @if (self) { <span class="you">You</span> }
+        </h1>
+        <div class="muted small"><code>@u.Id</code> · joined @u.CreatedAt.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) · @Fmt.N0(u.Encounters) encounters@(u.LastUpload is { } last ? $", last {Fmt.Ago(last)}" : "")</div>
+    </div>
+    <div class="admin-actions">
+        @if (u.Banned)
+        {
+            <AdminAction Action="@($"/web/admin/users/{u.Id}/unban")" Label="Unban" />
+        }
+        else if (!self)
+        {
+            <AdminAction Action="@($"/web/admin/users/{u.Id}/ban")" Label="Ban" Danger="true">
+                <input class="input input-small" type="text" name="reason" placeholder="Reason (logged)" maxlength="500" />
+            </AdminAction>
+        }
+        @if (u.IsAdmin && !self)
+        {
+            <AdminAction Action="@($"/web/admin/users/{u.Id}/revoke-admin")" Label="Remove admin" />
+        }
+        else if (!u.IsAdmin && !u.Banned)
+        {
+            <AdminAction Action="@($"/web/admin/users/{u.Id}/grant-admin")" Label="Make admin" Confirm="true" />
+        }
+        @if (detail.Sessions.Count > 0)
+        {
+            <AdminAction Action="@($"/web/admin/users/{u.Id}/revoke-sessions")" Label="Sign out plugin" />
+        }
+        @if (!self)
+        {
+            <AdminAction Action="@($"/web/admin/users/{u.Id}/delete")" Label="Delete user" Confirm="true" Danger="true" />
+        }
+    </div>
+</div>
+
+<div class="two-col">
+    <section class="card table-card">
+        <div class="card-head"><span>Characters</span><span class="muted">synced from XivAuth on sign in</span></div>
+        @if (u.Characters.Count == 0)
+        {
+            <div class="empty">No characters linked.</div>
+        }
+        else
+        {
+            <table class="table">
+                <tbody>
+                    @foreach (var c in u.Characters)
+                    {
+                        <tr>
+                            <td><CharacterName Character="c" /></td>
+                            <td>
+                                @if (c.LodestoneId is { Length: > 0 } lodestone)
+                                {
+                                    <a class="link" href="https://na.finalfantasyxiv.com/lodestone/character/@lodestone/" target="_blank" rel="noopener" data-enhance-nav="false">Lodestone</a>
+                                }
+                            </td>
+                            <td class="admin-cell"><a class="link" href="/admin/encounters?character=@c.Id">Encounters</a></td>
+                            <td class="admin-cell"><AdminAction Action="@($"/web/admin/characters/{c.Id}/unlink")" Label="Unlink" Confirm="true" /></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </section>
+
+    <section class="card table-card">
+        <div class="card-head"><span>Plugin sessions</span><span class="muted">website sign ins are cookies and not listed</span></div>
+        @if (detail.Sessions.Count == 0)
+        {
+            <div class="empty">No plugin session.</div>
+        }
+        else
+        {
+            <table class="table">
+                <thead><tr><th>Created</th><th class="num">Access token</th><th class="num">Refresh token</th></tr></thead>
+                <tbody>
+                    @foreach (var s in detail.Sessions)
+                    {
+                        var now = DateTime.UtcNow;
+                        <tr>
+                            <td class="muted">@Fmt.Ago(s.CreatedAt)</td>
+                            <td class="num @(s.AccessExpiresAt <= now ? "muted" : "")">@(s.AccessExpiresAt > now ? "valid" : "expired")</td>
+                            <td class="num @(s.RefreshExpiresAt <= now ? "muted" : "")">@(s.RefreshExpiresAt > now ? $"until {s.RefreshExpiresAt.ToString("MMM d", System.Globalization.CultureInfo.InvariantCulture)}" : "expired")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </section>
+</div>
+
+<section class="card table-card">
+    <div class="card-head">
+        <span>Latest encounters</span>
+        <a class="link" href="/admin/encounters?user=@u.Id">All of them →</a>
+    </div>
+    <AdminEncounterTable Rows="detail.Encounters" ShowUploader="false" />
+</section>
+
+<section class="card table-card">
+    <div class="card-head"><span>Admin actions on this user</span></div>
+    <AdminLogTable Rows="detail.Log" />
+</section>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private AdminUserDetail? detail;
+
+    protected override async Task LoadAsync(CancellationToken ct) => detail = await Data.UserAsync(Id, ct);
+}

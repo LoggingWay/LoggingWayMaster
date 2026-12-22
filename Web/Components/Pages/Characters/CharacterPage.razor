@@ -1,0 +1,218 @@
+@page "/characters/{Id:long}"
+@page "/characters/{Id:long}/{Tab}"
+@inject WebData Data
+@inject WebSession Session
+@inject GameInfo Game
+@inject NavigationManager Nav
+
+@if (!loaded)
+{
+    return;
+}
+
+@if (character is null)
+{
+    return;
+}
+
+@{
+    var me = user?.Owns(character.Id) == true;
+    var avgPercentile = bests.Count > 0 ? bests.Average(b => b.Percentile) : 0;
+    var tab = Tabs.Any(t => t.Slug == Tab) ? Tab! : "profile";
+    var tier = Game.CurrentTier;
+}
+
+<PageTitle>@character.Name · LoggingWay</PageTitle>
+
+@if (PrivacyNote is { } note)
+{
+    <div class="notice">@note @if (me) { <a class="link" href="/settings">Change</a> }</div>
+}
+
+<div class="char-head">
+    <div class="char-main">
+        <div class="char-top">
+            <div class="profile-id">
+                <h1>@character.Name</h1>
+                <div class="profile-sub">
+                    <span>@character.World</span><span class="sep">·</span><span class="muted">@character.DataCenter</span>
+                    @if (mainJob is { } job)
+                    {
+                        <span class="sep">·</span><JobIcon JobId="job" Size="18" ShowName="true" />
+                    }
+                </div>
+                @if (me && user!.Characters.Count > 1)
+                {
+                    <div class="profile-links">
+                        @foreach (var other in user.Characters.Where(c => c.Id != character.Id))
+                        {
+                            <a class="chip" href="/characters/@other.Id">@other.Name</a>
+                        }
+                    </div>
+                }
+            </div>
+            <div class="profile-stats">
+                <div class="stat">
+                    <div class="stat-label">Best perf. average</div>
+                    <div class="stat-value">
+                        @if (bests.Count > 0)
+                        {
+                            <span class="parse @Fmt.ParseClass(avgPercentile)">@avgPercentile.ToString("0", System.Globalization.CultureInfo.InvariantCulture)</span>
+                        }
+                        else
+                        {
+                            <span class="muted">—</span>
+                        }
+                    </div>
+                </div>
+                <div class="stat">
+                    <div class="stat-label">Ranked parses</div>
+                    <div class="stat-value">@bests.Count</div>
+                </div>
+                <div class="stat">
+                    <div class="stat-label">Clears</div>
+                    <div class="stat-value">@clears.Sum(c => c.Kills)</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="prog">
+            @if (tier.Floors.Count > 0)
+            {
+                <div class="prog-group">
+                    <span class="prog-title">@tier.Name</span>
+                    @foreach (var floor in tier.Floors)
+                    {
+                        <ProgressTile Duty="floor" Clear="ClearOf(floor)" />
+                    }
+                </div>
+            }
+            <div class="prog-group">
+                <span class="prog-title">Ultimate</span>
+                @foreach (var ultimate in Game.Ultimates)
+                {
+                    <ProgressTile Duty="ultimate" Clear="ClearOf(ultimate)" />
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="report-nav">
+    <nav class="tabs">
+        @foreach (var t in Tabs)
+        {
+            <a class="@(t.Slug == tab ? "active" : "")" href="@TabHref(t.Slug)">@t.Label</a>
+        }
+    </nav>
+</div>
+
+<div class="content">
+    @switch (tab)
+    {
+        case "activity":
+            <ActivityTab Days="activity" Pulls="recent" From="activityFrom" WithWipes="me" ShowScores="me || !rankingsHidden" />
+            break;
+        case "encounters":
+            <EncountersTab Bests="bests" RankingsHidden="rankingsHidden" />
+            break;
+        case "links":
+            <LinksTab Character="character" />
+            break;
+        default:
+            <ProfileTab Bests="bests" RankingsHidden="rankingsHidden" Character="character" Plate="plate" Mine="me" />
+            break;
+    }
+</div>
+
+@code {
+    [Parameter] public long Id { get; set; }
+    [Parameter] public string? Tab { get; set; }
+    [CascadingParameter] public HttpContext? HttpContext { get; set; }
+
+    private static readonly (string Slug, string Label)[] Tabs =
+        [("profile", "Profile"), ("activity", "Activity"), ("encounters", "Encounters"), ("links", "Links")];
+
+    // Weeks shown on the activity calendar
+    private const int ActivityWeeks = 53;
+
+    private bool loaded;
+    private CharacterRef? character;
+    private uint? mainJob;
+    private List<ProfileParse> bests = [];
+    private List<DutyClear> clears = [];
+    private Dictionary<DateOnly, int> activity = [];
+    private DateOnly activityFrom;
+    private List<RecentPull> recent = [];
+    private WebUser? user;
+    // The owner's settings, unowned characters have none and are public
+    private UserSettings? settings;
+    private bool rankingsHidden;
+    private PlateView? plate;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var ct = HttpContext?.RequestAborted ?? default;
+        user = await Session.GetUserAsync();
+        var c = await Data.CharacterAsync(Id, ct);
+        settings = c?.User?.Settings;
+        // A private profile is a 404 to everyone else, like a character that does not exist
+        character = c is not null && Privacy.CanSee(settings?.ProfileVisibility ?? Visibility.Public, c.UserId, user) ? CharacterRef.From(c) : null;
+        if (character is null)
+        {
+            Nav.NotFound();
+            loaded = true;
+            return;
+        }
+
+        mainJob = await Data.MainJobAsync(Id, ct);
+        clears = await Data.ClearsAsync(Id, ct);
+        // Anonymous on the leaderboards, listing them here would give the name away
+        rankingsHidden = !Privacy.CanSee(settings?.RankingsVisibility ?? Visibility.Public, c!.UserId, user);
+        if (!rankingsHidden)
+            bests = await Data.BestParsesAsync(Id, user, ct);
+        // Unknown tabs show the profile too
+        if (!Tabs.Any(t => t.Slug == Tab && t.Slug != "profile"))
+            plate = await Data.PlateAsync(Id, ct);
+        if (Tab == "activity")
+        {
+            // Wipes included only for the owner
+            var wipes = user?.Owns(Id) == true;
+            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            // Weeks run Monday to Sunday, the last column is the current week
+            var sunday = today.AddDays((7 - (int)today.DayOfWeek) % 7);
+            activityFrom = sunday.AddDays(1 - ActivityWeeks * 7);
+            activity = await Data.ActivityAsync(Id, activityFrom.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), !wipes, ct);
+            recent = await Data.RecentPullsAsync(Id, 30, !wipes, user, ct);
+            // Their reports carry the score, linking them from here would put the name back on it
+            if (rankingsHidden)
+                recent = recent.Select(p => p with { EncounterId = null }).ToList();
+        }
+        loaded = true;
+    }
+
+    // Clears are matched by name, a duty can have more than one row
+    private DutyClear? ClearOf(DutyInfo duty)
+    {
+        var matching = clears.Where(c => Game.Duty(c.CfcId).Name == duty.Name).ToList();
+        return matching.Count == 0 ? null : new DutyClear(duty.Id, matching.Min(c => c.First), matching.Sum(c => c.Kills));
+    }
+
+    private string TabHref(string tab) => tab == "profile" ? $"/characters/{Id}" : $"/characters/{Id}/{tab}";
+
+    private string? PrivacyNote
+    {
+        get
+        {
+            // Everyone else just doesn't get to see the private parts
+            var owner = user?.Owns(Id) == true;
+            if (settings is null || !(owner || user?.IsAdmin == true))
+                return null;
+            var hidden = new List<string>();
+            if (settings.ProfileVisibility == Visibility.Private) hidden.Add("profile");
+            if (settings.ParsesVisibility == Visibility.Private) hidden.Add("reports");
+            if (settings.RankingsVisibility == Visibility.Private) hidden.Add("anonymous on leaderboards");
+            return hidden.Count == 0 ? null : "Private: " + string.Join(", ", hidden);
+        }
+    }
+}

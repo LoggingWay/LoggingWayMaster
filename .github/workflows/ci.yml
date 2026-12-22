@@ -1,0 +1,147 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      force-exd:
+        description: Copy the EXD files to the server even if the game data did not change
+        type: boolean
+        default: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ hashFiles('**/*.csproj') }}
+          restore-keys: |
+            nuget-
+
+      - name: Restore
+        run: dotnet restore LoggingWayMaster.slnx
+
+      - name: Build
+        run: dotnet build LoggingWayMaster.slnx --no-restore -c Release
+
+      # Migrations have to be added by hand for both providers, fail if either was forgotten
+      - name: Check for missing migrations
+        run: |
+          dotnet tool install --global dotnet-ef --version 10.0.*
+          dotnet ef migrations has-pending-model-changes --context SqliteDbContext --no-build --configuration Release
+          dotnet ef migrations has-pending-model-changes --context PostgresDbContext --no-build --configuration Release
+
+      - name: Publish
+        run: |
+          dotnet publish LoggingWayMaster.csproj -c Release -r linux-x64 --self-contained false -o ./publish
+          # The server keeps its own config, never ship one over it
+          rm -f ./publish/appsettings*.json
+
+      - name: Upload build
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: publish
+          path: publish
+          retention-days: 7
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    # Never run two deploys against the server at once
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    steps:
+      - name: Download build
+        uses: actions/download-artifact@v8
+        with:
+          name: publish
+          path: publish
+
+      - name: Restore EXD cache
+        uses: actions/cache/restore@v6
+        with:
+          path: exd-data
+          # Never an exact hit, always falls back to the newest game version saved below
+          key: exd-files-data-latest
+          restore-keys: |
+            exd-files-data-v
+
+      # Incremental thanks to the .cachemeta.json it keeps in exd-data, only fetches what a patch changed
+      - name: Download EXD files
+        id: exd
+        uses: WorkingRobot/ffxiv-downloader@v25.0.0
+        with:
+          output-path: exd-data
+          # 0a0000 holds the excel sheets, 060000 the ui textures (icons, loading screens)
+          regex: '^sqpack\/ffxiv\/0[a6]0000\..+$'
+
+      - name: Save EXD cache
+        if: steps.exd.outputs.updated == 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: exd-data
+          key: exd-files-data-v${{ steps.exd.outputs.version }}
+
+      - name: Prepare deployment directory
+        uses: appleboy/ssh-action@v1.2.5
+        with:
+          host: loggingway.nl
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script: |
+            sudo chown -R deployuser:deployuser /opt/loggingway
+
+      - name: Copy to server
+        uses: appleboy/scp-action@v1.0.0
+        with:
+          host: loggingway.nl
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          source: "./publish/*"
+          target: /opt/loggingway/
+          strip_components: 1
+
+      - name: Copy EXD files to server
+        if: steps.exd.outputs.updated == 'true' || inputs.force-exd
+        uses: appleboy/scp-action@v1.0.0
+        with:
+          host: loggingway.nl
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          source: "./exd-data/*"
+          target: /opt/loggingway/exd-data/
+          strip_components: 1
+
+      # Migrations run on startup, so a bad one or missing config shows up as the service dying right away
+      - name: Restart service
+        uses: appleboy/ssh-action@v1.2.5
+        with:
+          host: loggingway.nl
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script: |
+            set -e
+            sudo chown -R loggingway:loggingway /opt/loggingway
+            sudo systemctl restart loggingway
+            sleep 10
+            if ! systemctl is-active --quiet loggingway; then
+              sudo journalctl -u loggingway -n 50 --no-pager || true
+              exit 1
+            fi

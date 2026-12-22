@@ -1,0 +1,186 @@
+@page "/"
+@inject WebData Data
+@inject WebSession Session
+@inject GameInfo Game
+
+<PageTitle>LoggingWay</PageTitle>
+
+@if (LoginMessage is { } message)
+{
+    <div class="notice">@message</div>
+}
+
+<section class="hero">
+    <div class="hero-text">
+        <h1>Every pull, explained.</h1>
+        <p class="lead">LoggingWay records your fights in game and turns them into rankings, timelines and concrete advice on what to fix next.</p>
+        <div class="hero-actions">
+            @if (user is null)
+            {
+                <a class="btn btn-primary" data-enhance-nav="false" href="/web/login?return=%2F">Sign in with XivAuth</a>
+            }
+            else if (user.Characters.FirstOrDefault() is { } main)
+            {
+                <a class="btn btn-primary" href="/characters/@main.Id">My parses</a>
+            }
+            <a class="btn" href="/leaderboards">Browse leaderboards</a>
+        </div>
+    </div>
+
+    @if (session is { Pulls.Count: > 0 } s)
+    {
+        var longest = s.Pulls.Max(p => p.Duration);
+        var last = s.Pulls[^1];
+        var clear = s.Pulls.LastOrDefault(p => p.Outcome == EncounterOutcome.Clear);
+        <a class="card session-card" href="/encounters/@((clear ?? last).EncounterId)">
+            <div class="card-head">
+                <span>Your last session</span>
+                <span class="muted">@Game.Duty(s.CfcId).ShortName · @s.Pulls.Count @(s.Pulls.Count == 1 ? "pull" : "pulls") · @Fmt.Ago(last.At)</span>
+            </div>
+            <div class="session-bars">
+                @foreach (var p in s.Pulls)
+                {
+                    <div class="session-bar @(p.Outcome == EncounterOutcome.Clear ? "clear" : "wipe")"
+                         style="height:@(Fmt.F(Math.Max(4, p.Duration / Math.Max(1, longest) * 100)))%" title="Pull @p.Number · @p.Outcome · @Fmt.Time(p.Duration)"></div>
+                }
+            </div>
+            <div class="session-foot">
+                @if (clear is not null)
+                {
+                    <span><span class="dot clear"></span>Cleared on pull @clear.Number in @Fmt.Time(clear.Duration)</span>
+                }
+                else
+                {
+                    <span class="muted">No clear yet</span>
+                }
+                <span class="link">Open report →</span>
+            </div>
+        </a>
+    }
+    else
+    {
+        <div class="card session-card">
+            <div class="card-head"><span>Getting started</span></div>
+            <ol class="steps">
+                <li><b>Install the LoggingWay plugin</b> through Dalamud and sign in with XivAuth from its settings.</li>
+                <li><b>Play.</b> Every pull is uploaded when it ends, clears get a PScore and a rank.</li>
+                <li><b>Come back here</b> for the timeline, ability breakdown and suggestions of each pull.</li>
+            </ol>
+        </div>
+    }
+</section>
+
+@if (home is not null)
+{
+    @if (home.Tier.Count > 0)
+    {
+        <section>
+            <div class="section-head">
+                <h2>@Game.CurrentTier.Name</h2>
+                <a class="link" href="/leaderboards">All leaderboards →</a>
+            </div>
+            <div class="board-grid tier">
+                @foreach (var card in home.Tier)
+                {
+                    @Board(card)
+                }
+            </div>
+        </section>
+    }
+
+    <section>
+        <div class="section-head">
+            <h2>Ultimates</h2>
+        </div>
+        <div class="board-grid">
+            @foreach (var card in home.Ultimates)
+            {
+                @Board(card)
+            }
+        </div>
+    </section>
+
+    @if (home.Recent.Count > 0)
+    {
+        <section>
+            <div class="section-head">
+                <h2>Recent parses</h2>
+            </div>
+            <div class="card table-card">
+                <table class="table">
+                    <thead>
+                        <tr><th>Character</th><th>Job</th><th>Duty</th><th class="num">PScore</th><th class="num">DPS</th><th class="num">When</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var p in home.Recent)
+                        {
+                            <tr>
+                                <td><CharacterName Character="p.Character" /></td>
+                                <td><JobIcon JobId="p.JobId" ShowName="true" /></td>
+                                <td><a class="link-quiet" href="/leaderboards/@p.CfcId?job=@p.JobId">@Game.Duty(p.CfcId).ShortName</a></td>
+                                <td class="num"><ParseLink EncounterId="p.EncounterId" Score="p.PScore" Percentile="p.Percentile" /></td>
+                                <td class="num">@Fmt.N0(p.Dps)</td>
+                                <td class="num muted">@Fmt.Ago(p.At)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    }
+}
+
+@code {
+    // A duty and its top parses, like the zone boxes of fflogs
+    private RenderFragment Board(DutyCard card) => @<div class="board-card">
+        <a class="board-banner" href="/leaderboards/@card.Duty.Id" style="--banner:url('@card.Duty.Banner')">
+            <span class="board-short">@card.Duty.ShortName</span>
+            <span class="board-name">@card.Duty.Name</span>
+        </a>
+        @if (card.Top.Count == 0)
+        {
+            <div class="board-empty muted">No ranked clears</div>
+        }
+        else
+        {
+            <ol class="board-top">
+                @foreach (var row in card.Top)
+                {
+                    <li>
+                        <span class="rank">@row.Rank</span>
+                        <JobIcon JobId="row.JobId" Size="18" />
+                        <span class="board-char"><CharacterName Character="row.Character" /></span>
+                        <ParseLink EncounterId="row.EncounterId" Score="row.PScore" Percentile="row.Percentile" />
+                    </li>
+                }
+            </ol>
+        }
+        <a class="board-foot" href="/leaderboards/@card.Duty.Id"><span>@Fmt.N0(card.Ranked) ranked</span><span class="link">Leaderboard →</span></a>
+    </div>;
+
+    [SupplyParameterFromQuery(Name = "login")] public string? Login { get; set; }
+    // Set by SettingsEndpoints once an account is gone
+    [SupplyParameterFromQuery(Name = "account")] public string? Account { get; set; }
+    [CascadingParameter] public HttpContext? HttpContext { get; set; }
+
+    private WebUser? user;
+    private (uint CfcId, List<PullRef> Pulls)? session;
+    private HomeData? home;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var ct = HttpContext?.RequestAborted ?? default;
+        user = await Session.GetUserAsync();
+        if (user is not null)
+            session = await Data.LatestSessionAsync(user.Id, ct);
+        home = await Data.HomeAsync(ct);
+    }
+
+    private string? LoginMessage => Account == "deleted" ? "Account deleted." : Login switch
+    {
+        "cancelled" => "Sign in was cancelled on XivAuth.",
+        "failed" => "XivAuth could not be reached to sign you in, please try again in a moment.",
+        "banned" => "This account is banned.",
+        _ => user is { Characters.Count: 0 } ? "You are signed in, but XivAuth did not share any character. Sign in again and allow access to your characters to see your parses." : null,
+    };
+}

@@ -1,0 +1,63 @@
+@inherits LayoutComponentBase
+@inject NavigationManager Nav
+@inject WebSession Session
+
+@* A loading screen behind glass, it stays clear at the top and sinks into the dark where the data lives *@
+<div class="app" style="--scene:url('@GameIcons.SceneUrl(WebExtensions.Scene(HttpContext))')">
+    <header class="topbar">
+        <div class="topbar-inner">
+            <a class="brand" href="/"><span class="brand-mark"></span>LoggingWay</a>
+            <nav class="mainnav">
+                <NavLink href="/" Match="NavLinkMatch.All">Home</NavLink>
+                <NavLink href="/leaderboards">Leaderboards</NavLink>
+                @if (user?.Characters.FirstOrDefault() is { } main)
+                {
+                    <NavLink href="@($"/characters/{main.Id}")">My parses</NavLink>
+                }
+                @if (user?.IsAdmin == true)
+                {
+                    <NavLink href="/admin">Admin</NavLink>
+                }
+            </nav>
+            <div class="topbar-right">
+                @if (user is null)
+                {
+                    @* XivAuth is another site, enhanced navigation would try to fetch it *@
+                    <a class="btn btn-primary btn-small" data-enhance-nav="false" href="@LoginHref">Sign in with XivAuth</a>
+                }
+                else
+                {
+                    @if (user.Characters.FirstOrDefault() is { } character)
+                    {
+                        <a class="userchip" href="/characters/@character.Id">
+                            <Avatar Character="CharacterRef.From(character)" Size="24" />
+                            <span>@character.Name</span>
+                        </a>
+                    }
+                    <a class="btn btn-small" href="/settings">Settings</a>
+                    <form method="post" action="/web/logout" class="logout">
+                        <button class="btn btn-small" type="submit">Sign out</button>
+                    </form>
+                }
+            </div>
+        </div>
+    </header>
+
+    <main class="page">
+        @Body
+    </main>
+
+    <footer class="footer">
+        LoggingWay · FINAL FANTASY XIV © SQUARE ENIX. Game assets belong to their respective owners.
+    </footer>
+</div>
+
+@code {
+    [CascadingParameter] public HttpContext? HttpContext { get; set; }
+
+    private WebUser? user;
+
+    protected override async Task OnParametersSetAsync() => user = await Session.GetUserAsync();
+
+    private string LoginHref => "/web/login?return=" + Uri.EscapeDataString("/" + Nav.ToBaseRelativePath(Nav.Uri));
+}

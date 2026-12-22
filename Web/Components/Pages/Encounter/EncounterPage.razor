@@ -1,0 +1,202 @@
+@page "/encounters/{Id:long}"
+@page "/encounters/{Id:long}/{Tab}"
+@attribute [StreamRendering]
+@inject WebData Data
+@inject WebSession Session
+@inject GameInfo Game
+@inject NavigationManager Nav
+
+@if (!loaded)
+{
+    return;
+}
+
+@if (report is null)
+{
+    return;
+}
+
+@{
+    var duty = Game.Duty(report.CfcId);
+    var job = Game.Job(report.JobId);
+    var tab = Tabs.Any(t => t.Slug == Tab) ? Tab! : "overview";
+}
+
+<PageTitle>@report.Character.Name · @duty.ShortName @(report.Clear ? report.PScore is { } s ? Fmt.N1(s) : "clear" : "wipe") · LoggingWay</PageTitle>
+
+<div class="report-head" style="--banner:url('@duty.Banner')">
+    <div class="report-id">
+        <img class="report-job" src="@job.Icon" width="40" height="40" alt="@job.Abbreviation" title="@job.Name" />
+        <div>
+            <div class="report-title">
+                @if (report.Character.Id is { } characterId && report.CharacterLinked)
+                {
+                    <a href="/characters/@characterId">@report.Character.Name</a>
+                }
+                else
+                {
+                    @report.Character.Name
+                }
+                <span class="muted report-world">@report.Character.World</span>
+            </div>
+            <div class="report-meta">
+                <a class="link-quiet" href="/leaderboards/@duty.Id?job=@job.Id">@duty.Name</a>
+                <span class="sep">·</span>
+                <span class="tag @(report.Clear ? "tag-clear" : "tag-wipe")">@(report.Clear ? "Clear" : "Wipe")</span>
+                <span class="sep">·</span><span>@Fmt.Time(report.Duration)</span>
+                @if (report.Visibility == Visibility.Private)
+                {
+                    <span class="sep">·</span><span class="tag" title="@(report.UploadedBy == user?.Id ? "Only you can see this report" : "Private report, you see it as an admin")">Private</span>
+                }
+                <span class="sep">·</span><span class="muted" title="@report.At.ToString("u", System.Globalization.CultureInfo.InvariantCulture)">@Fmt.Ago(report.At)</span>
+            </div>
+        </div>
+    </div>
+    <div class="report-score">
+        @if (!report.Clear)
+        {
+            <div class="score-big p-grey">—</div>
+            <div class="score-caption">Not ranked</div>
+        }
+        else if (report.PScore is not { } score)
+        {
+            <div class="score-big p-grey">—</div>
+            <div class="score-caption">Not scored</div>
+        }
+        else if (!ranksLoaded)
+        {
+            <div class="score-big">@Fmt.N1(score)</div>
+            <div class="score-caption">PScore · <span class="skeleton skeleton-inline"></span></div>
+        }
+        else if (!report.Rankable)
+        {
+            <div class="score-big">@Fmt.N1(score)</div>
+            <div class="score-caption">PScore · not ranked</div>
+        }
+        else
+        {
+            <div class="score-big @Fmt.ParseClass(report.Percentile)">@Fmt.N1(score)</div>
+            <div class="score-caption">PScore · <span class="@Fmt.ParseClass(report.Percentile)">@Fmt.Ordinal(report.Percentile)</span> percentile</div>
+        }
+    </div>
+</div>
+
+<div class="stat-row">
+    <div class="stat"><div class="stat-label">DPS</div><div class="stat-value">@Fmt.N0(report.Dps)</div></div>
+    <div class="stat"><div class="stat-label">HPS</div><div class="stat-value">@Fmt.N0(report.Hps)</div></div>
+    <div class="stat"><div class="stat-label">Critical hit</div><div class="stat-value">@Fmt.Pct(report.CritRate)</div></div>
+    <div class="stat"><div class="stat-label">Direct hit</div><div class="stat-value">@Fmt.Pct(report.DhRate)</div></div>
+    <div class="stat">
+        <div class="stat-label">@job.Abbreviation rank</div>
+        <div class="stat-value">
+            @if (!report.Rankable) { <span class="muted">—</span> }
+            else if (!ranksLoaded) { <span class="skeleton"></span> }
+            else { <text>#@report.Rank <span class="stat-of">/ @Fmt.N0(report.Total)</span></text> }
+        </div>
+    </div>
+    <div class="stat">
+        <div class="stat-label">All jobs</div>
+        <div class="stat-value">
+            @if (!report.Rankable) { <span class="muted">—</span> }
+            else if (!ranksLoaded) { <span class="skeleton"></span> }
+            else { <text>#@report.GlobalRank <span class="stat-of">/ @Fmt.N0(report.GlobalTotal)</span></text> }
+        </div>
+    </div>
+</div>
+
+<div class="report-nav">
+    <nav class="tabs">
+        @foreach (var t in Tabs)
+        {
+            <a class="@(t.Slug == tab ? "active" : "")" href="@TabHref(report.EncounterId, t.Slug)">
+                <span>@t.Label</span>
+                @if (t.Slug == "overview" && report.Analysis.Suggestions.Count > 0)
+                {
+                    <span class="count">@report.Analysis.Suggestions.Count</span>
+                }
+            </a>
+        }
+    </nav>
+
+    @if (report.Session.Count > 1)
+    {
+        var longest = report.Session.Max(p => p.Duration);
+        <div class="pulls" title="Pulls of this session">
+            <span class="pulls-title">Session</span>
+            @foreach (var p in report.Session)
+            {
+                <a class="pull @(p.Outcome == EncounterOutcome.Clear ? "clear" : "wipe") @(p.EncounterId == report.EncounterId ? "active" : "")"
+                   href="@TabHref(p.EncounterId, tab)" title="Pull @p.Number · @p.Outcome · @Fmt.Time(p.Duration)">
+                    <span class="pull-num">@p.Number</span>
+                    <span class="pull-time">@Fmt.Time(p.Duration)</span>
+                </a>
+            }
+        </div>
+    }
+</div>
+
+<div class="content">
+    @if (!report.Analysis.Detailed)
+    {
+        <section class="card">
+            <div class="empty">
+                No timeline for this pull.
+            </div>
+        </section>
+    }
+    else
+    {
+        @switch (tab)
+        {
+            case "abilities":
+                <AbilitiesTab Report="report" Sort="Sort" />
+                break;
+            case "timeline":
+                <TimelineTab Report="report" Zoom="Zoom" />
+                break;
+            case "pscore":
+                <PScoreTab Report="report" RanksLoaded="ranksLoaded" />
+                break;
+            default:
+                <OverviewTab Report="report" />
+                break;
+        }
+    }
+</div>
+
+@code {
+    [Parameter] public long Id { get; set; }
+    [Parameter] public string? Tab { get; set; }
+    [SupplyParameterFromQuery(Name = "sort")] public string? Sort { get; set; }
+    [SupplyParameterFromQuery(Name = "zoom")] public int? Zoom { get; set; }
+    [CascadingParameter] public HttpContext? HttpContext { get; set; }
+
+    private static readonly (string Slug, string Label)[] Tabs =
+        [("overview", "Overview"), ("abilities", "Abilities"), ("timeline", "Timeline"), ("pscore", "PScore")];
+
+    private bool loaded;
+    private EncounterReport? report;
+    private bool ranksLoaded;
+    private WebUser? user;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var ct = HttpContext?.RequestAborted ?? default;
+        loaded = false;
+        ranksLoaded = false;
+        user = await Session.GetUserAsync();
+        report = await Data.ReportAsync(Id, user, ct);
+        loaded = true;
+        if (report is null)
+        {
+            Nav.NotFound();
+            return;
+        }
+        // The rank queries are the slow part, streaming paints everything else first and fills them in after
+        StateHasChanged();
+        await Data.LoadRanksAsync(report, ct);
+        ranksLoaded = true;
+    }
+
+    private static string TabHref(long id, string tab) => tab == "overview" ? $"/encounters/{id}" : $"/encounters/{id}/{tab}";
+}

@@ -1,0 +1,7 @@
+@* PScore coloured by where it places, the score itself is potency based and only means something within a job *@
+<span class="parse @Fmt.ParseClass(Percentile)" title="@($"{Percentile:0}th percentile")">@Fmt.N1(Score)</span>
+
+@code {
+    [Parameter] public double Score { get; set; }
+    [Parameter] public double Percentile { get; set; }
+}

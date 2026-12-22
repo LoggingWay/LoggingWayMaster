@@ -1,0 +1,129 @@
+@page "/leaderboards"
+@page "/leaderboards/{CfcId:int}"
+@inject WebData Data
+@inject WebSession Session
+@inject GameInfo Game
+
+@if (duties is null)
+{
+    return;
+}
+
+@if (cfc is null)
+{
+    <PageTitle>Leaderboards · LoggingWay</PageTitle>
+    <EmptyPage Title="No leaderboards yet">
+    </EmptyPage>
+    return;
+}
+
+@{
+    var duty = Game.Duty(cfc.Value);
+    uint? jobFilter = Job is > 0 ? (uint)Job : null;
+}
+
+<PageTitle>@duty.ShortName leaderboard · LoggingWay</PageTitle>
+
+<div class="with-sidebar">
+    <aside class="sidebar">
+        @foreach (var group in duties.GroupBy(d => Game.Duty(d.CfcId).Category).OrderBy(g => Game.Duty(g.First().CfcId).CategoryOrder))
+        {
+            <div class="sidebar-title">@group.Key</div>
+            @foreach (var d in group.OrderByDescending(d => d.CfcId))
+            {
+                <DutyLink CfcId="d.CfcId" Active="d.CfcId == cfc" Job="Job" />
+            }
+        }
+    </aside>
+
+    <div class="content">
+        <div class="banner-head" style="--banner:url('@duty.Banner')">
+            <div>
+                <div class="eyebrow">Leaderboard · @duty.Category</div>
+                <h1>@duty.Name</h1>
+                <div class="muted">@Fmt.N0(total) ranked @(jobFilter is null ? "parses" : Game.Job(jobFilter.Value).Name + " parses")</div>
+            </div>
+        </div>
+
+        <div class="job-filter">
+            <a class="chip @(jobFilter is null ? "active" : "")" href="/leaderboards/@cfc">All jobs</a>
+            @foreach (var group in Game.CombatJobs.GroupBy(j => j.Role))
+            {
+                <span class="job-filter-group @group.Key.ToString().ToLowerInvariant()">
+                    @foreach (var j in group)
+                    {
+                        <a class="job-chip @(jobFilter == j.Id ? "active" : "")" href="/leaderboards/@cfc?job=@j.Id" title="@j.Name">
+                            <img src="@j.Icon" width="24" height="24" alt="@j.Abbreviation" />
+                        </a>
+                    }
+                </span>
+            }
+        </div>
+
+        <div class="card table-card">
+            @if (rows.Count == 0)
+            {
+                <div class="empty">No ranked @(jobFilter is null ? "" : Game.Job(jobFilter.Value).Name + " ")clears on this duty yet.</div>
+            }
+            else
+            {
+                <table class="table table-rank">
+                    <thead>
+                        <tr>
+                            <th class="num">#</th><th>Character</th><th>Job</th><th>PScore</th>
+                            <th class="num">DPS</th><th class="num">Duration</th><th class="num">Date</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in rows)
+                        {
+                            var me = user?.Owns(row.Character.Id) == true;
+                            <tr class="@(me ? "is-me" : "")">
+                                <td class="num rank">@row.Rank</td>
+                                <td>
+                                    <div class="name-cell">
+                                        <CharacterName Character="row.Character" />
+                                        @if (me) { <span class="you">You</span> }
+                                    </div>
+                                </td>
+                                <td><JobIcon JobId="row.JobId" /></td>
+                                <td class="parse-cell">
+                                    <ParseLink EncounterId="row.EncounterId" Score="row.PScore" Percentile="row.Percentile" />
+                                    <span class="parse-bar"><span class="@Fmt.ParseClass(row.Percentile)" style="width:@(Fmt.F(Math.Max(4, row.Percentile)))%"></span></span>
+                                </td>
+                                <td class="num">@Fmt.N0(row.Dps)</td>
+                                <td class="num muted">@Fmt.Time(row.Duration)</td>
+                                <td class="num muted">@Fmt.Ago(row.At)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                <div class="table-foot muted">Showing the top @rows.Count of @Fmt.N0(total)</div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public int? CfcId { get; set; }
+    [SupplyParameterFromQuery(Name = "job")] public int? Job { get; set; }
+    [CascadingParameter] public HttpContext? HttpContext { get; set; }
+
+    private List<DutySummary>? duties;
+    private uint? cfc;
+    private List<LeaderboardRow> rows = [];
+    private long total;
+    private WebUser? user;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var ct = HttpContext?.RequestAborted ?? default;
+        user = await Session.GetUserAsync();
+        duties = await Data.DutiesAsync(ct);
+        // A duty nobody ranked yet still gets its (empty) board, so links to it never break
+        cfc = CfcId is > 0 ? (uint)CfcId
+            : duties.OrderBy(d => Game.Duty(d.CfcId).CategoryOrder).ThenByDescending(d => d.LastActivity).FirstOrDefault()?.CfcId;
+        if (cfc is { } id)
+            (rows, total) = await Data.LeaderboardAsync((int)id, Job is > 0 ? Job : null, WebData.LeaderboardSize, user?.Id, ct);
+    }
+}

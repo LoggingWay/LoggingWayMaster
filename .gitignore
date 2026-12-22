@@ -1,7 +1,10 @@
 appsettings.json
+*appsettings*
 appsettings.Development.json
 appsettings.production.json
 *.db
+*.db-shm
+*.db-wal
 /loggingway.db-shm
 /loggingway.db-wal
 ## Ignore Visual Studio temporary files, build results, and
@@ -296,3 +299,7 @@ __pycache__/
 *.btm.cs
 *.odx.cs
 *.xsd.cs
+/loggingway-rest.db.bak-before-admin
+
+# Data protection key ring (sign-in cookies)
+/keys/

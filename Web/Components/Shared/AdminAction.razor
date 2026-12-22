@@ -1,0 +1,25 @@
+@using Microsoft.AspNetCore.Components.Forms
+@inject NavigationManager Nav
+
+@* One admin action: a form posting to AdminEndpoints, which redirects back to this page.
+   Destructive ones need a ticked box, a page without script has no confirm dialog *@
+<form method="post" action="@Action" class="admin-action">
+    <AntiforgeryToken />
+    <input type="hidden" name="return" value="@Return" />
+    @ChildContent
+    @if (Confirm)
+    {
+        <label class="admin-confirm" title="Confirm"><input type="checkbox" name="confirm" value="yes" required /> sure</label>
+    }
+    <button class="btn btn-small @(Danger ? "btn-danger" : "")" type="submit">@Label</button>
+</form>
+
+@code {
+    [Parameter, EditorRequired] public string Action { get; set; } = "";
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public bool Confirm { get; set; }
+    [Parameter] public bool Danger { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private string Return => "/" + Nav.ToBaseRelativePath(Nav.GetUriWithQueryParameter("msg", (string?)null));
+}

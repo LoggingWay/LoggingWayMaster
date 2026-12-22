@@ -1,0 +1,12 @@
+<th class="@(Wide ? "wide" : "num") @(Active ? "sorted" : "")">
+    <a href="@($"{Base}?sort={Key}")">@Label@(Active ? " ▾" : "")</a>
+</th>
+
+@code {
+    [Parameter] public string Key { get; set; } = "";
+    [Parameter] public string? Current { get; set; }
+    [Parameter] public string Label { get; set; } = "";
+    [Parameter] public string Base { get; set; } = "";
+    [Parameter] public bool Wide { get; set; }
+    private bool Active => (Current ?? "damage") == Key;
+}

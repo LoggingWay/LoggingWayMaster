@@ -1,0 +1,21 @@
+@inject NavigationManager Nav
+
+<div class="table-foot muted pager">
+    <span>@Fmt.N0(Total) @Noun · page @Page of @Pages</span>
+    @if (Pages > 1)
+    {
+        <span class="pager-links">
+            @if (Page > 1) { <a class="link" href="@Link(Page - 1)">← Previous</a> }
+            @if (Page < Pages) { <a class="link" href="@Link(Page + 1)">Next →</a> }
+        </span>
+    }
+</div>
+
+@code {
+    [Parameter] public int Page { get; set; }
+    [Parameter] public int Pages { get; set; }
+    [Parameter] public int Total { get; set; }
+    [Parameter] public string Noun { get; set; } = "rows";
+
+    private string Link(int page) => Nav.GetUriWithQueryParameters(new Dictionary<string, object?> { ["page"] = page, ["msg"] = null });
+}

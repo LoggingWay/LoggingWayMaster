@@ -1,0 +1,13 @@
+@inject GameInfo Game
+@{ var duty = Game.Duty(CfcId); }
+<a class="duty-link @(Active ? "active" : "")" href="@Href" title="@duty.Name">
+    <span class="duty-thumb" style="background-image:url('@duty.Banner')"></span>
+    <span class="duty-link-short">@duty.ShortName</span>
+</a>
+
+@code {
+    [Parameter] public uint CfcId { get; set; }
+    [Parameter] public bool Active { get; set; }
+    [Parameter] public int? Job { get; set; }
+    private string Href => Job is > 0 ? $"/leaderboards/{CfcId}?job={Job}" : $"/leaderboards/{CfcId}";
+}

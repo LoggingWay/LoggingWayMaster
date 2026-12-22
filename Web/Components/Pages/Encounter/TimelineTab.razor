@@ -1,0 +1,159 @@
+@{
+    var analysis = Report.Analysis;
+    var zoom = Math.Clamp(Zoom ?? 2, 1, 3);
+    double pps = zoom switch { 1 => 6, 3 => 18, _ => 11 };
+    var duration = analysis.Duration;
+    var width = (int)Math.Ceiling(duration * pps) + 24;
+    double X(double t) => 12 + t * pps;
+    var icon = Math.Clamp(pps * 2 - 2, 12, 28);
+
+    var lanes = new List<(string Key, string Label, string? Icon, int Height, string Group, BuffLane? Buff, string BarClass)>
+    {
+        ("axis", "", null, 24, "", null, ""),
+        ("gcd", "GCD", null, (int)icon + 14, "Casts", null, ""),
+        ("ogcd", "oGCD", null, (int)icon * 2 + 10, "Casts", null, ""),
+    };
+    foreach (var b in analysis.SelfBuffs)
+        lanes.Add(($"self:{lanes.Count}", b.Name, b.Icon, 22, "Your buffs", b, "bar-self"));
+    foreach (var b in analysis.PartyBuffs)
+        lanes.Add(($"party:{lanes.Count}", b.Name, b.Icon, 22, "Party buffs", b, "bar-party"));
+    foreach (var b in analysis.Dots)
+        lanes.Add(($"dot:{lanes.Count}", b.Name, b.Icon, 22, "Damage over time", b, "bar-dot"));
+
+    var top = new Dictionary<string, int>();
+    var y = 0;
+    foreach (var l in lanes) { top[l.Key] = y; y += l.Height; }
+    var height = y;
+    var castsHeight = lanes[1].Height + lanes[2].Height;
+
+    // oGCDs go on a second row when they would overlap the previous one
+    var ogcdRows = new List<(ReportCast Cast, int Row)>();
+    var lastEnd = new double[] { -10, -10 };
+    foreach (var c in analysis.Casts.Where(c => !c.Gcd))
+    {
+        var row = X(c.T) >= lastEnd[0] ? 0 : 1;
+        lastEnd[row] = X(c.T) + icon + 1;
+        ogcdRows.Add((c, row));
+    }
+}
+
+<section class="card">
+    <div class="card-head">
+        <span>Timeline</span>
+        <span class="tl-tools">
+            <span class="legend">
+                <span><i class="sw sw-clip"></i>Clipped GCD</span>
+                <span><i class="sw sw-gap"></i>Idle GCD</span>
+                <span><i class="sw sw-down"></i>Nothing targetable</span>
+            </span>
+            <span class="zoom">
+                @foreach (var (z, label) in new[] { (1, "Fight"), (2, "Normal"), (3, "Detail") })
+                {
+                    <a class="@(z == zoom ? "active" : "")" href="/encounters/@Report.EncounterId/timeline?zoom=@z">@label</a>
+                }
+            </span>
+        </span>
+    </div>
+
+    <div class="tl">
+        <div class="tl-labels">
+            @{ string? lastGroup = null; }
+            @foreach (var l in lanes)
+            {
+                var showGroup = l.Group != lastGroup && l.Group != "";
+                lastGroup = l.Group;
+                <div class="tl-label @(showGroup ? "group-start" : "")" style="height:@(l.Height)px" title="@(showGroup ? l.Group : null)">
+                    @if (l.Icon is not null)
+                    {
+                        <img src="@l.Icon" width="16" height="16" alt="" />
+                    }
+                    <span>@l.Label</span>
+                </div>
+            }
+        </div>
+        <div class="tl-scroll">
+            <svg class="timeline" width="@width" height="@height" viewBox="0 0 @width @height">
+                <defs>
+                    <pattern id="tl-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                        <line x1="0" y1="0" x2="0" y2="6" stroke="rgba(255,255,255,0.07)" stroke-width="2" />
+                    </pattern>
+                </defs>
+
+                @foreach (var (l, i) in lanes.Select((l, i) => (l, i)).Skip(1))
+                {
+                    <rect class="lane @(i % 2 == 0 ? "lane-alt" : "")" x="0" y="@top[l.Key]" width="@width" height="@l.Height" />
+                }
+
+                @* Time axis *@
+                @for (var t = 0; t <= duration; t += 10)
+                {
+                    var major = t % 30 == 0;
+                    <g>
+                        <line class="@(major ? "tick-major" : "tick")" x1="@Fmt.F(X(t))" x2="@Fmt.F(X(t))" y1="@(major ? 12 : 18)" y2="@height" />
+                        @if (major && (zoom > 1 || t % 60 == 0))
+                        {
+                            <g><text class="axis" x="@Fmt.F(X(t) + 3)" y="12">@Fmt.Time(t)</text></g>
+                        }
+                    </g>
+                }
+
+                @* Party buff windows shaded behind the casts, to read alignment at a glance *@
+                @foreach (var b in analysis.BuffBands)
+                {
+                    <rect class="tl-buff-band" x="@Fmt.F(X(b.Start))" y="@top["gcd"]" width="@Fmt.F(b.Length * pps)" height="@castsHeight" />
+                }
+
+                @foreach (var c in analysis.Casts.Where(c => c.Gcd))
+                {
+                    <image href="@c.Icon" x="@Fmt.F(X(c.T))" y="@(top["gcd"] + 6)" width="@Fmt.F(icon)" height="@Fmt.F(icon)" class="@(c.Heal ? "is-heal" : "")">
+                        <title>@Fmt.Time(c.T) · @c.Name</title>
+                    </image>
+                }
+                @foreach (var issue in analysis.GcdIssues)
+                {
+                    <rect class="@(issue.Clipped ? "clip" : "gap")" x="@Fmt.F(X(issue.T))" y="@(top["gcd"] + 3)" width="@Fmt.F(Math.Max(3, issue.Loss * pps))" height="@Fmt.F(icon + 6)" rx="1">
+                        <title>@Fmt.Time(issue.T) · GCD @(issue.Clipped ? "clipped" : "idle") for @Fmt.Seconds(issue.Loss)</title>
+                    </rect>
+                }
+
+                @foreach (var (c, row) in ogcdRows)
+                {
+                    <image href="@c.Icon" x="@Fmt.F(X(c.T))" y="@Fmt.F(top["ogcd"] + 4 + row * (icon + 2))" width="@Fmt.F(icon)" height="@Fmt.F(icon)">
+                        <title>@Fmt.Time(c.T) · @c.Name</title>
+                    </image>
+                }
+
+                @foreach (var l in lanes.Where(l => l.Buff is not null))
+                {
+                    @foreach (var w in l.Buff!.Windows)
+                    {
+                        <rect class="bar @l.BarClass" x="@Fmt.F(X(w.Start))" y="@(top[l.Key] + 5)" width="@Fmt.F(Math.Max(1, w.Length * pps))" height="12" rx="1">
+                            <title>@l.Label · @Fmt.Time(w.Start) – @Fmt.Time(w.End)</title>
+                        </rect>
+                    }
+                }
+
+                @foreach (var (s, e) in analysis.Downtime.Select(d => (d.Start, d.End)))
+                {
+                    <rect fill="url(#tl-hatch)" class="tl-down" x="@Fmt.F(X(s))" y="24" width="@Fmt.F((e - s) * pps)" height="@(height - 24)">
+                        <title>Nothing targetable · @Fmt.Time(s) – @Fmt.Time(e)</title>
+                    </rect>
+                }
+
+                @foreach (var t in analysis.Deaths)
+                {
+                    <g class="tl-death">
+                        <line x1="@Fmt.F(X(t))" x2="@Fmt.F(X(t))" y1="14" y2="@height" />
+                        <circle cx="@Fmt.F(X(t))" cy="18" r="4"><title>@Fmt.Time(t) · You died</title></circle>
+                    </g>
+                }
+            </svg>
+        </div>
+    </div>
+    <div class="tl-hint muted">Scroll sideways to move through the fight · hover any icon or bar for details · hardcasts sit where the cast started</div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public EncounterReport Report { get; set; } = null!;
+    [Parameter] public int? Zoom { get; set; }
+}

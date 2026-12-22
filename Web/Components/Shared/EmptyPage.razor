@@ -1,0 +1,10 @@
+<div class="empty-page">
+    <h1>@Title</h1>
+    @ChildContent
+    <a class="btn" href="/">Back home</a>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

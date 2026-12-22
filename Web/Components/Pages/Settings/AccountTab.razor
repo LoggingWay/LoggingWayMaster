@@ -1,0 +1,53 @@
+@using Microsoft.AspNetCore.Components.Forms
+@inject WebData Data
+
+<section class="card settings-card">
+    <div class="card-head"><span>Account</span></div>
+    <div class="settings-row">
+        <span class="muted">Characters</span>
+        @if (Me.Characters.Count == 0)
+        {
+            <span class="muted">None</span>
+        }
+        else
+        {
+            <span class="admin-chars">
+                @foreach (var c in Me.Characters)
+                {
+                    <CharacterName Character="CharacterRef.From(c)" />
+                }
+            </span>
+        }
+    </div>
+    <div class="settings-row">
+        <span class="muted">Uploads</span>
+        <span>@Fmt.N0(uploads)</span>
+    </div>
+</section>
+
+<section class="card settings-card settings-danger">
+    <div class="card-head"><span>Delete account</span></div>
+    <p>Deletes your account and your @Fmt.N0(uploads) @(uploads == 1 ? "encounter" : "encounters"). This cannot be undone.</p>
+    @if (Me.IsAdmin)
+    {
+        <div class="notice">Admins cannot delete their account.</div>
+    }
+    else
+    {
+        <form method="post" action="/web/settings/delete-account" class="settings-delete">
+            <AntiforgeryToken />
+            <input class="input input-small" type="text" name="confirm" required autocomplete="off" spellcheck="false"
+                   placeholder="Type @SettingsEndpoints.DeleteConfirmation" aria-label="Type @SettingsEndpoints.DeleteConfirmation to confirm" />
+            <button class="btn btn-danger" type="submit">Delete my account</button>
+        </form>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public WebUser Me { get; set; } = null!;
+    [CascadingParameter] public HttpContext? HttpContext { get; set; }
+
+    private int uploads;
+
+    protected override async Task OnParametersSetAsync() => uploads = await Data.UploadCountAsync(Me.Id, HttpContext?.RequestAborted ?? default);
+}

@@ -1,0 +1,33 @@
+@* Social accounts go here once they can be linked *@
+<section class="card links-card">
+    @if (Links.Count == 0)
+    {
+        <div class="empty">No links.</div>
+    }
+    else
+    {
+        @foreach (var (label, url, detail) in Links)
+        {
+            <a class="link-row" href="@url" rel="noopener noreferrer" target="_blank">
+                <span class="link-row-label">@label</span>
+                <span class="muted small">@detail</span>
+                <span class="link-row-go">↗</span>
+            </a>
+        }
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public CharacterRef Character { get; set; } = null!;
+
+    private List<(string Label, string Url, string Detail)> Links
+    {
+        get
+        {
+            var links = new List<(string, string, string)>();
+            if (Character.LodestoneId is { Length: > 0 } lodestone)
+                links.Add(("Lodestone", $"https://na.finalfantasyxiv.com/lodestone/character/{lodestone}/", "na.finalfantasyxiv.com"));
+            return links;
+        }
+    }
+}
