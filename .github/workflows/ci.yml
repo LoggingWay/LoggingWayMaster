@@ -89,7 +89,8 @@ jobs:
         uses: WorkingRobot/ffxiv-downloader@v25.0.0
         with:
           output-path: exd-data
-          regex: '^sqpack\/ffxiv\/0a0000\..+$'
+          # 0a0000 holds the excel sheets, 060000 the ui textures (icons, loading screens)
+          regex: '^sqpack\/ffxiv\/0[a6]0000\..+$'
 
       - name: Save EXD cache
         if: steps.exd.outputs.updated == 'true'
