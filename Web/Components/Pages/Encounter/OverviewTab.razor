@@ -42,10 +42,10 @@
     </section>
 
     <section class="card">
-        <div class="card-head"><span>Suggestions</span><span class="muted">most impactful first</span></div>
+        <div class="card-head"><span>Suggestions</span></div>
         @if (analysis.Suggestions.Count == 0)
         {
-            <div class="empty">Nothing to point out, clean pull.</div>
+            <div class="empty">Clean pull.</div>
         }
         <div class="suggestions">
             @foreach (var s in analysis.Suggestions)

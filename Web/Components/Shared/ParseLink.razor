@@ -1,0 +1,15 @@
+@* A Parse opening its report, or just the Parse when the visitor may not open it (see Privacy) *@
+@if (EncounterId is { } id)
+{
+    <a class="parse-link" href="/encounters/@id" title="Open report"><Parse Score="Score" Percentile="Percentile" /></a>
+}
+else
+{
+    <Parse Score="Score" Percentile="Percentile" />
+}
+
+@code {
+    [Parameter, EditorRequired] public long? EncounterId { get; set; }
+    [Parameter] public double Score { get; set; }
+    [Parameter] public double Percentile { get; set; }
+}

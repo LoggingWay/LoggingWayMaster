@@ -31,5 +31,5 @@
     protected override async Task OnParametersSetAsync() => isAdmin = (await Session.GetUserAsync())?.IsAdmin == true;
 
     // Set by AdminEndpoints when an action redirects back here
-    private string? Message => Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(new Uri(Nav.Uri).Query).TryGetValue("msg", out var msg) ? msg.ToString() : null;
+    private string? Message => FormResults.Message(Nav.Uri);
 }

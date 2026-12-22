@@ -1,0 +1,62 @@
+@inject GameInfo Game
+
+<div class="profile-grid">
+    <section class="plate-section">
+        <AdventurePlate Plate="Plate" Character="Character" Mine="Mine" />
+    </section>
+
+    <div class="profile-side">
+        @if (Bests.Count == 0)
+        {
+            <section class="card">
+                <div class="empty">@(RankingsHidden ? "Rankings are private." : "No ranked clears yet.")</div>
+            </section>
+        }
+        else
+        {
+            <section class="card">
+                <div class="card-head"><span>Jobs</span></div>
+                <div class="job-rows">
+                    @foreach (var job in Bests.GroupBy(b => b.JobId).Select(g => (Id: g.Key, Avg: g.Average(b => b.Percentile), Duties: g.Count(), Kills: g.Sum(b => b.Kills))).OrderByDescending(j => j.Avg))
+                    {
+                        <div class="job-row">
+                            <JobIcon JobId="job.Id" ShowName="true" />
+                            <span class="muted small">@job.Duties @(job.Duties == 1 ? "duty" : "duties") · @job.Kills @(job.Kills == 1 ? "clear" : "clears")</span>
+                            <span class="parse-cell @Fmt.ParseClass(job.Avg)">
+                                <span class="parse">@job.Avg.ToString("0", System.Globalization.CultureInfo.InvariantCulture)</span>
+                                <span class="parse-bar"><span style="width:@Fmt.F(job.Avg)%"></span></span>
+                            </span>
+                        </div>
+                    }
+                </div>
+            </section>
+
+            <section class="card">
+                <div class="card-head"><span>Best parses</span></div>
+                <div class="job-rows">
+                    @foreach (var b in Bests.OrderByDescending(b => b.Percentile).ThenByDescending(b => b.Last).Take(6))
+                    {
+                        var duty = Game.Duty(b.CfcId);
+                        <div class="job-row">
+                            <a class="duty-inline" href="/leaderboards/@b.CfcId?job=@b.JobId">
+                                <span class="duty-thumb" style="background-image:url('@duty.Banner')"></span>
+                                <b>@duty.ShortName</b>
+                            </a>
+                            <JobIcon JobId="b.JobId" />
+                            <span class="parse-cell"><ParseLink EncounterId="b.EncounterId" Score="b.PScore" Percentile="b.Percentile" /></span>
+                        </div>
+                    }
+                </div>
+            </section>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public List<ProfileParse> Bests { get; set; } = null!;
+    [Parameter] public bool RankingsHidden { get; set; }
+    [Parameter, EditorRequired] public CharacterRef Character { get; set; } = null!;
+    [Parameter] public PlateView? Plate { get; set; }
+    // Whose page it is, they get told how to fill an empty plate
+    [Parameter] public bool Mine { get; set; }
+}

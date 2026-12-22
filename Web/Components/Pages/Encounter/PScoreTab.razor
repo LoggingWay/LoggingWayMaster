@@ -4,16 +4,7 @@
 {
     <section class="card">
         <div class="empty">
-            @if (!Report.Clear)
-            {
-                <b>Wipes don't get a PScore.</b><br />
-                <text>Only clears are scored and ranked. The timeline and abilities of this pull are still there to review.</text>
-            }
-            else
-            {
-                <b>This clear has no PScore.</b><br />
-                <text>A score needs at least one hit landed without a potion or Weakness, to measure your stats against.</text>
-            }
+            @(Report.Clear ? "Not scored." : "Wipes are not scored.")
         </div>
     </section>
     return;
@@ -49,7 +40,6 @@
             else if (!Report.Rankable)
             {
                 <div class="pscore-percentile p-grey">Not ranked</div>
-                <p class="muted">Only clears by registered characters of accounts in good standing are ranked.</p>
             }
             else
             {
@@ -73,11 +63,11 @@
 <section class="card table-card">
     <div class="card-head">
         <span>Damage under party buffs</span>
-        <span class="muted">@Fmt.Pct(analysis.UnderPartyBuffs) of your damage landed under at least one</span>
+        <span class="muted">@Fmt.Pct(analysis.UnderPartyBuffs) of your damage</span>
     </div>
     @if (analysis.BuffShares.Count == 0)
     {
-        <div class="empty">None of your hits landed under someone else's buff.</div>
+        <div class="empty">None.</div>
     }
     else
     {

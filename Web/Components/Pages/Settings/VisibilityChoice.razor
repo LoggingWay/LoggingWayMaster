@@ -1,0 +1,21 @@
+@* One Visibility setting as a pair of radio buttons, the form posts it under Name as "Public" or "Private" *@
+<fieldset class="setting">
+    <legend class="setting-title">@Title</legend>
+    <div class="setting-options">
+        <label class="setting-option">
+            <input type="radio" name="@Name" value="@Visibility.Public" checked="@(Value == Visibility.Public)" />
+            <span>Everyone</span>
+        </label>
+        <label class="setting-option">
+            <input type="radio" name="@Name" value="@Visibility.Private" checked="@(Value == Visibility.Private)" />
+            <span>@PrivateLabel</span>
+        </label>
+    </div>
+</fieldset>
+
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public string PrivateLabel { get; set; } = "Only me";
+    [Parameter] public Visibility Value { get; set; }
+}

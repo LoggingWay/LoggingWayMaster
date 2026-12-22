@@ -17,6 +17,8 @@ public sealed record JobInfo(uint Id, string Abbreviation, string Name, Role Rol
 
 public sealed record DutyInfo(uint Id, string Name, string ShortName, string Banner, string Category, int CategoryOrder);
 
+public sealed record SavageTier(string Name, IReadOnlyList<DutyInfo> Floors);
+
 public sealed record ActionInfo(uint Id, string Name, string Icon, bool IsGcd, bool IsAutoAttack, double RecastSeconds);
 
 public sealed record StatusInfo(uint Id, string Name, string Icon, bool IsPermanent);
@@ -33,6 +35,15 @@ public sealed partial class GameInfo(GameData gameData)
     private readonly ConcurrentDictionary<uint, ActionInfo> _actions = new();
     private readonly ConcurrentDictionary<uint, StatusInfo> _statuses = new();
     private IReadOnlyList<JobInfo>? _combatJobs;
+    private IReadOnlyList<DutyInfo>? _ultimates;
+    private SavageTier? _currentTier;
+
+    // What everyone calls them, the initials don't always match
+    private static readonly (string Name, string Short)[] UltimateNames =
+    [
+        ("The Unending Coil of Bahamut", "UCoB"), ("The Weapon's Refrain", "UWU"), ("The Epic of Alexander", "TEA"),
+        ("Dragonsong's Reprise", "DSR"), ("The Omega Protocol", "TOP"), ("Futures Rewritten", "FRU"),
+    ];
 
     public JobInfo Job(uint id) => _jobs.GetOrAdd(id, i =>
     {
@@ -64,10 +75,48 @@ public sealed partial class GameInfo(GameData gameData)
             _ => (row.ContentType.ValueNullable?.Name.ExtractText() is { Length: > 0 } type ? type : "Other", 4),
         };
         var floor = SavageFloor().Match(name);
-        var shortName = floor.Success ? $"{floor.Groups[1].Value}S"
-            : name.Replace(" (Extreme)", " EX").Replace(" (Unreal)", " UNR").Replace(" (Ultimate)", " UL");
+        var shortName = floor.Success ? $"{FloorName(name, floor.Groups[1].Value)}S"
+            : category == "Ultimate" ? UltimateShortName(name)
+            : name.Replace(" (Extreme)", " EX").Replace(" (Unreal)", " UNR");
         return new DutyInfo(i, name, shortName, GameIcons.Url(row.Image), category, order);
     });
+
+    // Each AAC tier numbers its floors M1 to M4 again, players count on from the previous tiers (M9S is Heavyweight M1)
+    private static string FloorName(string name, string floor) =>
+        name.StartsWith("AAC Cruiserweight") ? $"M{int.Parse(floor[1..]) + 4}"
+        : name.StartsWith("AAC Heavyweight") ? $"M{int.Parse(floor[1..]) + 8}"
+        : floor;
+
+    // The community names, or the initials ("Dancing Mad (Ultimate)" is DMU)
+    private static string UltimateShortName(string name) =>
+        UltimateNames.FirstOrDefault(u => name.StartsWith(u.Name, StringComparison.OrdinalIgnoreCase)).Short
+        ?? string.Concat(name.Replace(" (Ultimate)", "").Split(' ').Where(w => w.Length > 0 && char.IsUpper(w[0])).Select(w => w[0])) + "U";
+
+    // Every ultimate in release order, one row per name
+    public IReadOnlyList<DutyInfo> Ultimates => _ultimates ??= gameData.GetExcelSheet<ContentFinderCondition>()!
+        .Where(r => !r.Name.IsEmpty)
+        .Select(r => Duty(r.RowId))
+        .Where(d => d.Category == "Ultimate")
+        .GroupBy(d => d.Name).Select(g => g.MinBy(d => d.Id)!)
+        .OrderBy(d => d.Id)
+        .ToList();
+
+    // The latest four savage floors, a tier is always released together
+    public SavageTier CurrentTier => _currentTier ??= LoadCurrentTier();
+
+    private SavageTier LoadCurrentTier()
+    {
+        var floors = gameData.GetExcelSheet<ContentFinderCondition>()!
+            .Where(r => !r.Name.IsEmpty)
+            .Select(r => Duty(r.RowId))
+            // Criterion dungeons have savage modes too ("Another Aloalo Island (Savage)")
+            .Where(d => d.Category == "Savage" && !d.Name.StartsWith("Another "))
+            .OrderByDescending(d => d.Id).Take(4).OrderBy(d => d.Id)
+            .ToList();
+        // "AAC Heavyweight M1 (Savage)" is the "AAC Heavyweight" tier, older tiers have one name per floor
+        var tier = floors.Count > 0 ? TierName().Match(floors[0].Name) : null;
+        return new SavageTier(tier is { Success: true } ? tier.Groups[1].Value : "Savage", floors);
+    }
 
     public ActionInfo Action(uint id) => _actions.GetOrAdd(id, i =>
     {
@@ -97,4 +146,7 @@ public sealed partial class GameInfo(GameData gameData)
 
     [GeneratedRegex(@"\b(M\d+|P\d+|E\d+|O\d+) \(Savage\)$")]
     private static partial Regex SavageFloor();
+
+    [GeneratedRegex(@"^(.+) [A-Z]\d+ \(Savage\)$")]
+    private static partial Regex TierName();
 }

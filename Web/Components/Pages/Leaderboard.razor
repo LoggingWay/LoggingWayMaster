@@ -13,7 +13,6 @@
 {
     <PageTitle>Leaderboards · LoggingWay</PageTitle>
     <EmptyPage Title="No leaderboards yet">
-        <p class="muted">Leaderboards appear as soon as the first clear of a duty is ranked.</p>
     </EmptyPage>
     return;
 }
@@ -42,7 +41,7 @@
             <div>
                 <div class="eyebrow">Leaderboard · @duty.Category</div>
                 <h1>@duty.Name</h1>
-                <div class="muted">@Fmt.N0(total) ranked @(jobFilter is null ? "parses" : Game.Job(jobFilter.Value).Name + " parses") · best clear per character and job</div>
+                <div class="muted">@Fmt.N0(total) ranked @(jobFilter is null ? "parses" : Game.Job(jobFilter.Value).Name + " parses")</div>
             </div>
         </div>
 
@@ -89,7 +88,7 @@
                                 </td>
                                 <td><JobIcon JobId="row.JobId" /></td>
                                 <td class="parse-cell">
-                                    <a href="/encounters/@row.EncounterId" class="parse-link" title="Open report"><Parse Score="row.PScore" Percentile="row.Percentile" /></a>
+                                    <ParseLink EncounterId="row.EncounterId" Score="row.PScore" Percentile="row.Percentile" />
                                     <span class="parse-bar"><span class="@Fmt.ParseClass(row.Percentile)" style="width:@(Fmt.F(Math.Max(4, row.Percentile)))%"></span></span>
                                 </td>
                                 <td class="num">@Fmt.N0(row.Dps)</td>
@@ -125,6 +124,6 @@
         cfc = CfcId is > 0 ? (uint)CfcId
             : duties.OrderBy(d => Game.Duty(d.CfcId).CategoryOrder).ThenByDescending(d => d.LastActivity).FirstOrDefault()?.CfcId;
         if (cfc is { } id)
-            (rows, total) = await Data.LeaderboardAsync((int)id, Job is > 0 ? Job : null, WebData.LeaderboardSize, ct);
+            (rows, total) = await Data.LeaderboardAsync((int)id, Job is > 0 ? Job : null, WebData.LeaderboardSize, user?.Id, ct);
     }
 }

@@ -1,0 +1,45 @@
+@inject GameInfo Game
+
+<section class="card table-card">
+    @if (Bests.Count == 0)
+    {
+        <div class="empty">@(RankingsHidden ? "Rankings are private." : "No ranked clears yet.")</div>
+    }
+    else
+    {
+        <table class="table">
+            <thead>
+                <tr><th>Duty</th><th>Job</th><th>PScore</th><th class="num">Percentile</th><th class="num">Rank</th><th class="num">Kills</th><th class="num">Last</th></tr>
+            </thead>
+            @foreach (var category in Bests.GroupBy(b => Game.Duty(b.CfcId).Category).OrderBy(g => Game.Duty(g.First().CfcId).CategoryOrder).ThenBy(g => g.Key))
+            {
+                <tbody>
+                    <tr class="group-row"><th colspan="7">@category.Key</th></tr>
+                    @foreach (var b in category.OrderByDescending(b => b.CfcId).ThenByDescending(b => b.Percentile))
+                    {
+                        var duty = Game.Duty(b.CfcId);
+                        <tr>
+                            <td>
+                                <a class="duty-inline" href="/leaderboards/@b.CfcId?job=@b.JobId">
+                                    <span class="duty-thumb" style="background-image:url('@duty.Banner')"></span>
+                                    <span><b>@duty.ShortName</b> @if (duty.Name != duty.ShortName) { <span class="muted small duty-full">@duty.Name</span> }</span>
+                                </a>
+                            </td>
+                            <td><JobIcon JobId="b.JobId" /></td>
+                            <td class="parse-cell"><ParseLink EncounterId="b.EncounterId" Score="b.PScore" Percentile="b.Percentile" /></td>
+                            <td class="num"><span class="parse @Fmt.ParseClass(b.Percentile)">@b.Percentile.ToString("0", System.Globalization.CultureInfo.InvariantCulture)</span></td>
+                            <td class="num">@b.Rank <span class="muted">/ @Fmt.N0(b.Total)</span></td>
+                            <td class="num">@b.Kills</td>
+                            <td class="num muted">@Fmt.Ago(b.Last)</td>
+                        </tr>
+                    }
+                </tbody>
+            }
+        </table>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public List<ProfileParse> Bests { get; set; } = null!;
+    [Parameter] public bool RankingsHidden { get; set; }
+}

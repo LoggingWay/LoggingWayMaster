@@ -2,6 +2,7 @@
 @page "/encounters/{Id:long}/{Tab}"
 @attribute [StreamRendering]
 @inject WebData Data
+@inject WebSession Session
 @inject GameInfo Game
 @inject NavigationManager Nav
 
@@ -28,7 +29,7 @@
         <img class="report-job" src="@job.Icon" width="40" height="40" alt="@job.Abbreviation" title="@job.Name" />
         <div>
             <div class="report-title">
-                @if (report.Character.Id is { } characterId)
+                @if (report.Character.Id is { } characterId && report.CharacterLinked)
                 {
                     <a href="/characters/@characterId">@report.Character.Name</a>
                 }
@@ -43,6 +44,10 @@
                 <span class="sep">·</span>
                 <span class="tag @(report.Clear ? "tag-clear" : "tag-wipe")">@(report.Clear ? "Clear" : "Wipe")</span>
                 <span class="sep">·</span><span>@Fmt.Time(report.Duration)</span>
+                @if (report.Visibility == Visibility.Private)
+                {
+                    <span class="sep">·</span><span class="tag" title="@(report.UploadedBy == user?.Id ? "Only you can see this report" : "Private report, you see it as an admin")">Private</span>
+                }
                 <span class="sep">·</span><span class="muted" title="@report.At.ToString("u", System.Globalization.CultureInfo.InvariantCulture)">@Fmt.Ago(report.At)</span>
             </div>
         </div>
@@ -51,12 +56,12 @@
         @if (!report.Clear)
         {
             <div class="score-big p-grey">—</div>
-            <div class="score-caption">Wipes are kept for review, never ranked</div>
+            <div class="score-caption">Not ranked</div>
         }
         else if (report.PScore is not { } score)
         {
             <div class="score-big p-grey">—</div>
-            <div class="score-caption">This clear could not be scored</div>
+            <div class="score-caption">Not scored</div>
         }
         else if (!ranksLoaded)
         {
@@ -135,8 +140,7 @@
     {
         <section class="card">
             <div class="empty">
-                <b>No timeline for this pull.</b><br />
-                It was uploaded before LoggingWay kept detailed events, only its totals are known.
+                No timeline for this pull.
             </div>
         </section>
     }
@@ -173,13 +177,15 @@
     private bool loaded;
     private EncounterReport? report;
     private bool ranksLoaded;
+    private WebUser? user;
 
     protected override async Task OnParametersSetAsync()
     {
         var ct = HttpContext?.RequestAborted ?? default;
         loaded = false;
         ranksLoaded = false;
-        report = await Data.ReportAsync(Id, ct);
+        user = await Session.GetUserAsync();
+        report = await Data.ReportAsync(Id, user, ct);
         loaded = true;
         if (report is null)
         {

@@ -1,0 +1,131 @@
+@inject GameInfo Game
+
+@* Laid out like the plate in game: name, title and world on the top border's band, then job, grand company, free company,
+   active hours and play style down the free side of the base *@
+@if (Plate is null)
+{
+    @* No upload yet: the bare base and portrait slot, where a real plate would sit *@
+    <div class="plate plate-empty">
+        <div class="plate-empty-base" style="@Box(new PlateLayer("", Plates.BaseX, Plates.BaseY, Plates.BaseWidth, Plates.BaseHeight))"></div>
+        <div class="plate-empty-portrait" style="@Box(new PlateLayer("", Plates.PortraitRightX, Plates.BaseY, Plates.BannerWidth, Plates.BannerHeight))">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 22a8 8 0 0 1 16 0z" /></svg>
+        </div>
+        <div class="plate-text plate-head" style="@Box(new PlateLayer("", PlateView.HeadX, PlateView.HeadY, PlateView.HeadWidth, PlateView.HeadHeight))">
+            <div class="plate-id">
+                <div class="plate-name">@Character.Name</div>
+            </div>
+            <div class="plate-world">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14V8a6 6 0 0 1 12 0v6h-3V8.5a3 3 0 0 0-6 0V14z" /></svg>
+                @Character.World [@Character.DataCenter]
+            </div>
+        </div>
+        <div class="plate-text plate-info" style="@Box(new PlateLayer("", Plates.BaseX + 60, PlateView.InfoY, PlateView.InfoWidth, PlateView.InfoHeight))">
+            <div class="plate-empty-note">@(Mine ? "Upload your adventure plate from the plugin." : "No adventure plate yet.")</div>
+        </div>
+    </div>
+    return;
+}
+
+<div class="plate">
+    @foreach (var layer in Plate.Below)
+    {
+        <img class="plate-layer" src="@layer.Url" style="@Box(layer)" alt="" loading="lazy" />
+    }
+    <img class="plate-layer plate-portrait" src="@Plate.Portrait.Url" style="@Box(Plate.Portrait)" alt="" />
+    @foreach (var layer in Plate.Above)
+    {
+        <img class="plate-layer" src="@layer.Url" style="@Box(layer)" alt="" loading="lazy" />
+    }
+
+    <div class="plate-text plate-head@(Plate.HeaderDarkText ? " dark-text" : "")" style="@Box(new PlateLayer("", PlateView.HeadX, PlateView.HeadY, PlateView.HeadWidth, PlateView.HeadHeight))">
+        <div class="plate-id">
+            <div class="plate-name">@Plate.Name</div>
+            @if (Plate.Title is { } title)
+            {
+                <div class="plate-title">@title</div>
+            }
+        </div>
+        <div class="plate-world">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14V8a6 6 0 0 1 12 0v6h-3V8.5a3 3 0 0 0-6 0V14z" /></svg>
+            @Character.World [@Character.DataCenter]
+        </div>
+    </div>
+
+    <div class="plate-text plate-info@(Plate.DarkText ? " dark-text" : "")" style="@Box(new PlateLayer("", Plate.InfoX, PlateView.InfoY, PlateView.InfoWidth, PlateView.InfoHeight))">
+        <div class="plate-row plate-job">
+            @* 062000 + job id is the plain gold job glyph the plate uses *@
+            <img class="plate-icon" src="@GameIcons.Url(62000 + Plate.JobId)" alt="" />
+            <div>
+                <div class="plate-level">Level @Plate.Level</div>
+                <div class="plate-job-name">@Game.Job(Plate.JobId).Name</div>
+            </div>
+        </div>
+        @if (Plate.GrandCompanyRank is { } rank)
+        {
+            <div class="plate-row" title="@Plate.GrandCompany">
+                @if (Plate.GrandCompanyRankIcon is { } rankIcon)
+                {
+                    <img class="plate-icon" src="@rankIcon" alt="" />
+                }
+                else
+                {
+                    <span class="plate-icon"></span>
+                }
+                <span>@rank</span>
+            </div>
+        }
+        @if (Plate.FreeCompany is { } fc)
+        {
+            @* The crest is not drawn yet, its slot stays empty *@
+            <div class="plate-row">
+                <span class="plate-icon"></span>
+                <span>@fc</span>
+            </div>
+        }
+        @if (Plate.ActiveHoursWeekdays != 0 || Plate.ActiveHoursWeekends != 0)
+        {
+            <div class="plate-hours">
+                <svg class="plate-glyph" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" /><path d="M8 4.5V8l2.5 1.5" /></svg>
+                <div class="plate-hours-times"><span>12:00 <small>a.m.</small></span><span>12:00 <small>p.m.</small></span></div>
+                <span class="plate-hours-label">Weekdays</span>@Hours(Plate.ActiveHoursWeekdays)
+                <span class="plate-hours-label">Weekends</span>@Hours(Plate.ActiveHoursWeekends)
+            </div>
+        }
+        @if (Plate.PlayStyles.Count > 0)
+        {
+            <div class="plate-row">
+                <svg class="plate-icon plate-glyph" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="4" r="2.25" /><path d="M5 14.5l1.2-7h3.6l1.2 7" /></svg>
+                <span class="plate-styles">
+                    @foreach (var style in Plate.PlayStyles)
+                    {
+                        <img src="@style.Icon" alt="@style.Name" title="@style.Name" />
+                    }
+                </span>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    // Null draws an empty plate
+    [Parameter] public PlateView? Plate { get; set; }
+    [Parameter, EditorRequired] public CharacterRef Character { get; set; } = null!;
+    [Parameter] public bool Mine { get; set; }
+
+    private static string Box(PlateLayer l) =>
+        $"left:{Fmt.F((l.X - PlateView.ViewX) * 100.0 / PlateView.ViewWidth)}%;top:{Fmt.F((l.Y - PlateView.ViewY) * 100.0 / PlateView.ViewHeight)}%;" +
+        $"width:{Fmt.F(l.Width * 100.0 / PlateView.ViewWidth)}%;height:{Fmt.F(l.Height * 100.0 / PlateView.ViewHeight)}%";
+
+    // One bit per hour, hour 0 in the lowest bit. Two halves of 12 like the game, a.m. then p.m.
+    private static RenderFragment Hours(uint bits) => @<span class="plate-hours-bar">
+        @for (var half = 0; half < 2; half++)
+        {
+            <span class="plate-hours-half">
+                @for (var hour = half * 12; hour < half * 12 + 12; hour++)
+                {
+                    <span class="@((bits >> hour & 1) != 0 ? "on" : "")" title="@($"{hour:00}:00")"></span>
+                }
+            </span>
+        }
+    </span>;
+}

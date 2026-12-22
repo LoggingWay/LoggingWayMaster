@@ -20,6 +20,7 @@ public static class WebExtensions
         services.AddAuthentication().AddWebCookie();
         services.AddHttpContextAccessor();
         services.AddSingleton<GameInfo>();
+        services.AddSingleton<Plates>();
         services.AddSingleton<EncounterAnalyzer>();
         services.AddScoped<WebData>();
         services.AddScoped<WebSession>();
@@ -34,8 +35,10 @@ public static class WebExtensions
         app.MapStaticAssets();
         app.MapGet("web/icon/{iconId}.png", GameIcons.Get);
         app.MapGet("web/scene/{index:int}.png", GameIcons.GetScene);
+        app.MapGet("web/plate/{characterId:long}.webp", Plates.GetPortrait);
         app.MapWebAuthEndpoints();
         app.MapAdminEndpoints();
+        app.MapSettingsEndpoints();
         app.MapRazorComponents<App>();
     }
 

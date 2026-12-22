@@ -54,6 +54,52 @@ namespace LoggingWayMaster.Migrations.Sqlite
                     b.ToTable("admin_log", (string)null);
                 });
 
+            modelBuilder.Entity("LoggingWayMaster.Data.AdventurePlate", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CapturedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("captured_at");
+
+                    b.Property<long>("CharacterId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("character_id");
+
+                    b.Property<byte[]>("Payload")
+                        .IsRequired()
+                        .HasColumnType("BLOB")
+                        .HasColumnName("payload");
+
+                    b.Property<byte[]>("Portrait")
+                        .IsRequired()
+                        .HasColumnType("BLOB")
+                        .HasColumnName("portrait");
+
+                    b.Property<DateTime>("UploadedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("uploaded_at");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_adventure_plates");
+
+                    b.HasIndex("CharacterId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_adventure_plates_character_id");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_adventure_plates_user_id");
+
+                    b.ToTable("adventure_plates", (string)null);
+                });
+
             modelBuilder.Entity("LoggingWayMaster.Data.Character", b =>
                 {
                     b.Property<long>("Id")
@@ -302,6 +348,27 @@ namespace LoggingWayMaster.Migrations.Sqlite
                     b.ToTable("users", (string)null);
                 });
 
+            modelBuilder.Entity("LoggingWayMaster.Data.AdventurePlate", b =>
+                {
+                    b.HasOne("LoggingWayMaster.Data.Character", "Character")
+                        .WithMany()
+                        .HasForeignKey("CharacterId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_adventure_plates_characters_character_id");
+
+                    b.HasOne("LoggingWayMaster.Data.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_adventure_plates_users_user_id");
+
+                    b.Navigation("Character");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("LoggingWayMaster.Data.Character", b =>
                 {
                     b.HasOne("LoggingWayMaster.Data.User", "User")
@@ -355,6 +422,39 @@ namespace LoggingWayMaster.Migrations.Sqlite
                         .HasConstraintName("fk_sessions_users_user_id");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("LoggingWayMaster.Data.User", b =>
+                {
+                    b.OwnsOne("LoggingWayMaster.Data.UserSettings", "Settings", b1 =>
+                        {
+                            b1.Property<Guid>("UserId")
+                                .HasColumnType("TEXT")
+                                .HasColumnName("id");
+
+                            b1.Property<int>("ParsesVisibility")
+                                .HasColumnType("INTEGER")
+                                .HasColumnName("settings_parses_visibility");
+
+                            b1.Property<int>("ProfileVisibility")
+                                .HasColumnType("INTEGER")
+                                .HasColumnName("settings_profile_visibility");
+
+                            b1.Property<int>("RankingsVisibility")
+                                .HasColumnType("INTEGER")
+                                .HasColumnName("settings_rankings_visibility");
+
+                            b1.HasKey("UserId");
+
+                            b1.ToTable("users");
+
+                            b1.WithOwner()
+                                .HasForeignKey("UserId")
+                                .HasConstraintName("fk_users_users_id");
+                        });
+
+                    b.Navigation("Settings")
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("LoggingWayMaster.Data.Encounter", b =>

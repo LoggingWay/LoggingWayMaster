@@ -51,7 +51,7 @@
                 }
                 else
                 {
-                    <span class="muted">No clear yet, @s.Pulls.Count @(s.Pulls.Count == 1 ? "pull" : "pulls") to review</span>
+                    <span class="muted">No clear yet</span>
                 }
                 <span class="link">Open report →</span>
             </div>
@@ -72,33 +72,30 @@
 
 @if (home is not null)
 {
+    @if (home.Tier.Count > 0)
+    {
+        <section>
+            <div class="section-head">
+                <h2>@Game.CurrentTier.Name</h2>
+                <a class="link" href="/leaderboards">All leaderboards →</a>
+            </div>
+            <div class="board-grid tier">
+                @foreach (var card in home.Tier)
+                {
+                    @Board(card)
+                }
+            </div>
+        </section>
+    }
+
     <section>
         <div class="section-head">
-            <h2>Duties</h2>
-            <a class="link" href="/leaderboards">All leaderboards →</a>
+            <h2>Ultimates</h2>
         </div>
-        @if (home.Duties.Count == 0)
-        {
-            <div class="card empty">No ranked clears yet. The first ones will show up here.</div>
-        }
-        <div class="duty-grid">
-            @foreach (var card in home.Duties)
+        <div class="board-grid">
+            @foreach (var card in home.Ultimates)
             {
-                var duty = Game.Duty(card.Duty.CfcId);
-                <a class="duty-card" href="/leaderboards/@duty.Id">
-                    <div class="duty-banner" style="background-image:url('@duty.Banner')"></div>
-                    <div class="duty-card-body">
-                        <div class="duty-short">@duty.ShortName</div>
-                        <div class="duty-name">@duty.Name</div>
-                        <div class="duty-meta">
-                            <span>@Fmt.N0(card.Duty.Ranked) ranked</span>
-                            @if (card.Top is { } top)
-                            {
-                                <span class="duty-top"><JobIcon JobId="top.JobId" Size="16" /> @top.Character.Name</span>
-                            }
-                        </div>
-                    </div>
-                </a>
+                @Board(card)
             }
         </div>
     </section>
@@ -108,7 +105,6 @@
         <section>
             <div class="section-head">
                 <h2>Recent parses</h2>
-                <span class="muted small">this week, best placed first</span>
             </div>
             <div class="card table-card">
                 <table class="table">
@@ -122,7 +118,7 @@
                                 <td><CharacterName Character="p.Character" /></td>
                                 <td><JobIcon JobId="p.JobId" ShowName="true" /></td>
                                 <td><a class="link-quiet" href="/leaderboards/@p.CfcId?job=@p.JobId">@Game.Duty(p.CfcId).ShortName</a></td>
-                                <td class="num"><a class="parse-link" href="/encounters/@p.EncounterId"><Parse Score="p.PScore" Percentile="p.Percentile" /></a></td>
+                                <td class="num"><ParseLink EncounterId="p.EncounterId" Score="p.PScore" Percentile="p.Percentile" /></td>
                                 <td class="num">@Fmt.N0(p.Dps)</td>
                                 <td class="num muted">@Fmt.Ago(p.At)</td>
                             </tr>
@@ -135,7 +131,36 @@
 }
 
 @code {
+    // A duty and its top parses, like the zone boxes of fflogs
+    private RenderFragment Board(DutyCard card) => @<div class="board-card">
+        <a class="board-banner" href="/leaderboards/@card.Duty.Id" style="--banner:url('@card.Duty.Banner')">
+            <span class="board-short">@card.Duty.ShortName</span>
+            <span class="board-name">@card.Duty.Name</span>
+        </a>
+        @if (card.Top.Count == 0)
+        {
+            <div class="board-empty muted">No ranked clears</div>
+        }
+        else
+        {
+            <ol class="board-top">
+                @foreach (var row in card.Top)
+                {
+                    <li>
+                        <span class="rank">@row.Rank</span>
+                        <JobIcon JobId="row.JobId" Size="18" />
+                        <span class="board-char"><CharacterName Character="row.Character" /></span>
+                        <ParseLink EncounterId="row.EncounterId" Score="row.PScore" Percentile="row.Percentile" />
+                    </li>
+                }
+            </ol>
+        }
+        <a class="board-foot" href="/leaderboards/@card.Duty.Id"><span>@Fmt.N0(card.Ranked) ranked</span><span class="link">Leaderboard →</span></a>
+    </div>;
+
     [SupplyParameterFromQuery(Name = "login")] public string? Login { get; set; }
+    // Set by SettingsEndpoints once an account is gone
+    [SupplyParameterFromQuery(Name = "account")] public string? Account { get; set; }
     [CascadingParameter] public HttpContext? HttpContext { get; set; }
 
     private WebUser? user;
@@ -151,7 +176,7 @@
         home = await Data.HomeAsync(ct);
     }
 
-    private string? LoginMessage => Login switch
+    private string? LoginMessage => Account == "deleted" ? "Account deleted." : Login switch
     {
         "cancelled" => "Sign in was cancelled on XivAuth.",
         "failed" => "XivAuth could not be reached to sign you in, please try again in a moment.",

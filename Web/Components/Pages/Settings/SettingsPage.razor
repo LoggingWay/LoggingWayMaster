@@ -1,0 +1,73 @@
+@page "/settings"
+@page "/settings/{Tab}"
+@inject WebSession Session
+@inject NavigationManager Nav
+
+@* One tab per group of settings, each its own component posting to its own SettingsEndpoints action *@
+
+@if (!loaded)
+{
+    return;
+}
+
+@if (me is null)
+{
+    <PageTitle>Settings · LoggingWay</PageTitle>
+    <EmptyPage Title="Sign in to change your settings">
+        @* XivAuth is another site, enhanced navigation would try to fetch it *@
+        <a class="btn btn-primary" data-enhance-nav="false" href="/web/login?return=%2Fsettings">Sign in with XivAuth</a>
+    </EmptyPage>
+    return;
+}
+
+@{
+    var tab = Tabs.First(t => t.Slug == (Tab ?? "privacy"));
+}
+
+<PageTitle>@tab.Label · Settings · LoggingWay</PageTitle>
+
+<div class="settings-head">
+    <div class="eyebrow">Settings</div>
+    <nav class="tabs settings-tabs">
+        @foreach (var t in Tabs)
+        {
+            <a class="@(t == tab ? "active" : "")" href="@(t.Slug == "privacy" ? "/settings" : $"/settings/{t.Slug}")">@t.Label</a>
+        }
+    </nav>
+</div>
+
+@if (FormResults.Message(Nav.Uri) is { } message)
+{
+    <div class="notice">@message</div>
+}
+
+@switch (tab.Slug)
+{
+    case "account":
+        <AccountTab Me="me" />
+        break;
+    default:
+        <PrivacyTab Me="me" />
+        break;
+}
+
+@code {
+    [Parameter] public string? Tab { get; set; }
+
+    private static readonly (string Slug, string Label)[] Tabs = [("privacy", "Privacy"), ("account", "Account")];
+
+    private bool loaded;
+    private WebUser? me;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        loaded = false;
+        me = await Session.GetUserAsync();
+        if (Tab is not null && Tabs.All(t => t.Slug != Tab))
+        {
+            Nav.NotFound();
+            return;
+        }
+        loaded = true;
+    }
+}

@@ -6,7 +6,7 @@ using System.Security.Claims;
 
 namespace LoggingWayMaster.Web;
 
-public sealed record WebUser(Guid Id, bool IsAdmin, IReadOnlyList<Character> Characters)
+public sealed record WebUser(Guid Id, bool IsAdmin, UserSettings Settings, IReadOnlyList<Character> Characters)
 {
     public bool Owns(long? characterId) => characterId is { } id && Characters.Any(c => c.Id == id);
 }
@@ -32,6 +32,6 @@ public sealed class WebSession(IHttpContextAccessor accessor, IServiceScopeFacto
         var user = await db.Users.AsNoTracking().Include(u => u.Characters).FirstOrDefaultAsync(u => u.Id == userId, context.RequestAborted);
         if (user is null || user.Banned)
             return null;
-        return new WebUser(user.Id, user.IsAdmin, user.Characters.OrderBy(c => c.Name).ToList());
+        return new WebUser(user.Id, user.IsAdmin, user.Settings, user.Characters.OrderBy(c => c.Name).ToList());
     }
 }

@@ -1,0 +1,14 @@
+@* One duty of the progression strip, checked once the character cleared it *@
+<a class="prog-tile @(Clear is null ? "" : "done")" href="/leaderboards/@Duty.Id" style="--banner:url('@Duty.Banner')" title="@Title">
+    <span class="prog-check">@(Clear is null ? "" : "✓")</span>
+    <span class="prog-name">@Duty.ShortName</span>
+</a>
+
+@code {
+    [Parameter, EditorRequired] public DutyInfo Duty { get; set; } = null!;
+    [Parameter] public DutyClear? Clear { get; set; }
+
+    private string Title => Clear is { } c
+        ? $"{Duty.Name} · first clear {Fmt.Day(c.First)} · {c.Kills} {(c.Kills == 1 ? "clear" : "clears")}"
+        : Duty.Name;
+}

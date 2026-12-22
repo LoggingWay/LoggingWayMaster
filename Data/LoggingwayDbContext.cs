@@ -14,6 +14,7 @@ public abstract class LoggingwayDbContext(DbContextOptions options) : DbContext(
     public DbSet<Encounter> Encounters => Set<Encounter>();
     public DbSet<EncounterPlayerStat> EncounterPlayerStats => Set<EncounterPlayerStat>();
     public DbSet<AdminLogEntry> AdminLog => Set<AdminLogEntry>();
+    public DbSet<AdventurePlate> AdventurePlates => Set<AdventurePlate>();
 
     protected override void OnConfiguring(DbContextOptionsBuilder options) => options.UseSnakeCaseNamingConvention();
 
@@ -23,7 +24,11 @@ public abstract class LoggingwayDbContext(DbContextOptions options) : DbContext(
 
     protected override void OnModelCreating(ModelBuilder b)
     {
-        b.Entity<User>();
+        b.Entity<User>(e =>
+        {
+            e.OwnsOne(u => u.Settings);
+            e.Navigation(u => u.Settings).IsRequired();
+        });
 
         b.Entity<Character>(e =>
         {
@@ -51,6 +56,13 @@ public abstract class LoggingwayDbContext(DbContextOptions options) : DbContext(
         {
             e.HasOne(s => s.Encounter).WithMany(en => en.PlayerStats).HasForeignKey(s => s.EncounterId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(s => s.Character).WithMany().HasForeignKey(s => s.CharacterId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        b.Entity<AdventurePlate>(e =>
+        {
+            e.HasIndex(p => p.CharacterId).IsUnique();
+            e.HasOne(p => p.Character).WithMany().HasForeignKey(p => p.CharacterId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(p => p.User).WithMany().HasForeignKey(p => p.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
         b.Entity<AdminLogEntry>(e =>

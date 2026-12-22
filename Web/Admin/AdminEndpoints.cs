@@ -1,7 +1,6 @@
 using LoggingWayMaster.Data;
 using Lumina;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 
@@ -242,19 +241,7 @@ public static class AdminEndpoints
 
     private static string Score(double? score) => score is { } s ? Fmt.N1(s) : "none";
 
-    private static IResult Back(string? returnUrl, string message) => Redirect(LocalPath(returnUrl), message);
+    private static IResult Back(string? returnUrl, string message) => Redirect(FormResults.LocalPath(returnUrl, "/admin"), message);
 
-    // Any previous message is replaced rather than piled up
-    private static IResult Redirect(string path, string message)
-    {
-        var q = path.IndexOf('?');
-        var basePath = q >= 0 ? path[..q] : path;
-        var query = q >= 0 ? QueryHelpers.ParseQuery(path[q..]) : [];
-        var kept = query.Where(p => p.Key != "msg").SelectMany(p => p.Value.Select(v => KeyValuePair.Create(p.Key, v)));
-        return Results.Redirect(QueryHelpers.AddQueryString(basePath, kept.Append(KeyValuePair.Create("msg", (string?)message))));
-    }
-
-    // Only ever bounce back to a path on this site, same rule as the sign in return url
-    private static string LocalPath(string? url) =>
-        url is { Length: > 0 } u && u.StartsWith('/') && !u.StartsWith("//") && !u.StartsWith("/\\") ? u : "/admin";
+    private static IResult Redirect(string path, string message) => FormResults.Redirect(path, message);
 }

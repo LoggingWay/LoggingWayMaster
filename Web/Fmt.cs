@@ -30,6 +30,8 @@ public static class Fmt
         return n.ToString(Inv) + suffix;
     }
 
+    public static string Day(DateTime utc) => utc.ToString("MMM d, yyyy", Inv);
+
     public static string Ago(DateTime utc)
     {
         var span = DateTime.UtcNow - utc;

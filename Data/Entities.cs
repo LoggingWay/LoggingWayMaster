@@ -9,8 +9,28 @@ public class User
     // Opens the admin panel. Never granted by the app, promote with SQL: UPDATE users SET is_admin = true WHERE id = '...'
     public bool IsAdmin { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public UserSettings Settings { get; set; } = new();
 
     public List<Character> Characters { get; set; } = [];
+}
+
+public enum Visibility
+{
+    Public = 0,
+    // Only the user themselves (and admins, on the pages they can open)
+    Private = 1,
+}
+
+// What a user picked on /settings. Stored in the users table (settings_* columns), so a new setting is a new
+// property here plus a migration, and every column needs a default that matches what users had before it existed
+public class UserSettings
+{
+    // Their character pages
+    public Visibility ProfileVisibility { get; set; }
+    // The reports of the encounters they uploaded
+    public Visibility ParsesVisibility { get; set; }
+    // Private parses still rank, so nobody else's percentile moves, but show as Anonymous to everyone else
+    public Visibility RankingsVisibility { get; set; }
 }
 
 public class Character
@@ -81,6 +101,25 @@ public class EncounterPlayerStat
 
     public Encounter Encounter { get; set; } = null!;
     public Character? Character { get; set; }
+}
+
+// A character's adventure plate as last uploaded from the plugin (PUT me/plate), one per character
+public class AdventurePlate
+{
+    public long Id { get; set; }
+    public long CharacterId { get; set; }
+    // Who uploaded it, the plate goes with their account
+    public Guid UserId { get; set; }
+    // AdventurePlateUpload (MessagePack) as sent by the plugin, the plate is rebuilt from its sheet row ids
+    public byte[] Payload { get; set; } = null!;
+    // WebP, animated when the portrait has weapon VFX
+    public byte[] Portrait { get; set; } = null!;
+    // When the plugin read the plate in game
+    public DateTime CapturedAt { get; set; }
+    public DateTime UploadedAt { get; set; } = DateTime.UtcNow;
+
+    public Character Character { get; set; } = null!;
+    public User User { get; set; } = null!;
 }
 
 // What admins did, kept after the admin or the target is deleted so no foreign keys

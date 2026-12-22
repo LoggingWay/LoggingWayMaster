@@ -2,6 +2,7 @@
 using LoggingWayMaster.Auth;
 using LoggingWayMaster.Data;
 using LoggingWayMaster.Encounters;
+using LoggingWayMaster.Web;
 using Lumina;
 using MessagePack;
 using Microsoft.AspNetCore.Mvc;
@@ -47,6 +48,15 @@ public static class EncounterEndpoints
         Homeworld = c.HomeWorld,
         Datacenter = c.DataCenter,
         PersistentKey = c.XivAuthKey,
+    };
+
+    // The persistent key would identify the character just as well as its name
+    private static CharacterInfo AnonymousInfo() => new()
+    {
+        Name = Privacy.Anonymous.Name,
+        Homeworld = "",
+        Datacenter = "",
+        PersistentKey = "",
     };
 
     // cfc_id 0 (or missing) returns the latest encounters across all duties
@@ -106,7 +116,7 @@ public static class EncounterEndpoints
         if (upload.FormatVersion != EncounterUpload.CurrentFormatVersion)
             return ApiResults.Error(400, $"Unsupported encounter format {upload.FormatVersion}, please update the plugin");
 
-        var character = await FindUploaderCharacterAsync(db, userId, upload.Player, gameData, ct);
+        var character = await FindUploaderCharacterAsync(db, userId, upload.Player.Name, upload.Player.HomeWorld, gameData, ct);
         if (character is null)
             return ApiResults.Error(422, $"{upload.Player.Name} is not one of your registered characters, enroll your characters before uploading encounters");
 
@@ -149,7 +159,7 @@ public static class EncounterEndpoints
 
     // Null once the body goes over limit. The decompressed bytes are counted here rather than trusting
     // the size limit to survive the decompression middleware
-    private static async Task<byte[]?> ReadBodyAsync(Stream body, int limit, CancellationToken ct)
+    internal static async Task<byte[]?> ReadBodyAsync(Stream body, int limit, CancellationToken ct)
     {
         using var buffer = new MemoryStream();
         var chunk = new byte[81920];
@@ -172,10 +182,10 @@ public static class EncounterEndpoints
     }
 
     // XivAuth gives us world names, the plugin a World row id
-    private static async Task<Data.Character?> FindUploaderCharacterAsync(LoggingwayDbContext db, Guid userId, LocalPlayer player, GameData gameData, CancellationToken ct)
+    internal static async Task<Data.Character?> FindUploaderCharacterAsync(LoggingwayDbContext db, Guid userId, string name, uint homeWorld, GameData gameData, CancellationToken ct)
     {
-        var world = gameData.GetExcelSheet<Lumina.Excel.Sheets.World>()!.TryGetRow(player.HomeWorld, out var row) ? row.Name.ExtractText() : null;
-        var characters = await db.Characters.Where(c => c.UserId == userId && c.Name == player.Name).ToListAsync(ct);
+        var world = gameData.GetExcelSheet<Lumina.Excel.Sheets.World>()!.TryGetRow(homeWorld, out var row) ? row.Name.ExtractText() : null;
+        var characters = await db.Characters.Where(c => c.UserId == userId && c.Name == name).ToListAsync(ct);
         return characters.FirstOrDefault(c => string.Equals(c.HomeWorld, world, StringComparison.OrdinalIgnoreCase));
     }
 
@@ -283,20 +293,22 @@ public static class EncounterEndpoints
     private const int LeaderboardSize = 100;
 
     // job_id 0 (or missing) ranks every job together
-    private static async Task<IResult> GetLeaderboard(int cfcId, [FromQuery(Name = "job_id")] int? jobId, LoggingwayDbContext db, CancellationToken ct)
+    // Characters whose owner keeps their rankings private come back as Anonymous, except to that owner
+    private static async Task<IResult> GetLeaderboard(int cfcId, [FromQuery(Name = "job_id")] int? jobId, ClaimsPrincipal principal, LoggingwayDbContext db, CancellationToken ct)
     {
+        var userId = principal.UserId();
         var scores = Rankings.BestScores(db, cfcId, jobId is > 0 ? jobId : null);
         var total = await scores.CountAsync(ct);
         var top = await scores.OrderByDescending(b => b.PScore).Take(LeaderboardSize).ToListAsync(ct);
         var characterIds = top.Select(b => b.CharacterId).Distinct().ToList();
-        var characters = await db.Characters.Where(c => characterIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, ct);
+        var characters = await db.Characters.Include(c => c.User).Where(c => characterIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, ct);
 
         var reply = new GetLeaderBoardReply { TotalRanked = total };
         for (var i = 0; i < top.Count; i++)
         {
             reply.Entries.Add(new LeaderBoardEntry
             {
-                Character = ToInfo(characters[top[i].CharacterId]),
+                Character = Privacy.IsAnonymous(characters[top[i].CharacterId], userId) ? AnonymousInfo() : ToInfo(characters[top[i].CharacterId]),
                 // Ties share a rank
                 Rank = i > 0 && top[i].PScore == top[i - 1].PScore ? reply.Entries[i - 1].Rank : i + 1,
                 Pscore = (float)top[i].PScore,

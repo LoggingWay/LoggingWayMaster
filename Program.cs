@@ -45,6 +45,7 @@ public class Program
         var api = app.MapGroup("api/v1");
         api.MapAuthEndpoints();
         api.MapEncounterEndpoints();
+        api.MapPlateEndpoints();
         app.MapLoggingwayWeb();
 
         app.Run();

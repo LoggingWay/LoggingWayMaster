@@ -1,0 +1,19 @@
+@using Microsoft.AspNetCore.Components.Forms
+
+<form method="post" action="/web/settings/privacy" class="card settings-card">
+    <AntiforgeryToken />
+    <div class="card-head"><span>Privacy</span></div>
+
+    <VisibilityChoice Name="profile" Title="Character pages" Value="Me.Settings.ProfileVisibility" />
+    <VisibilityChoice Name="parses" Title="Encounter reports" Value="Me.Settings.ParsesVisibility" />
+    @* Private rankings still count, only the name is hidden *@
+    <VisibilityChoice Name="rankings" Title="Name on leaderboards" PrivateLabel="Anonymous" Value="Me.Settings.RankingsVisibility" />
+
+    <div class="settings-foot">
+        <button class="btn btn-primary" type="submit">Save</button>
+    </div>
+</form>
+
+@code {
+    [Parameter, EditorRequired] public WebUser Me { get; set; } = null!;
+}
