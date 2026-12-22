@@ -28,7 +28,7 @@ public class Program
         // Encounter uploads come brotli compressed
         builder.Services.AddRequestDecompression();
         builder.Services.AddLoggingwayRateLimiting();
-        builder.Services.AddLoggingwayWeb();
+        builder.Services.AddLoggingwayWeb(builder.Configuration, builder.Environment);
 
         var app = builder.Build();
 

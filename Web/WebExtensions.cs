@@ -4,6 +4,7 @@ using LoggingWayMaster.Web.Admin;
 using LoggingWayMaster.Web.Components;
 using LoggingWayMaster.Web.Reports;
 using Lumina;
+using Microsoft.AspNetCore.DataProtection;
 using System.Globalization;
 
 namespace LoggingWayMaster.Web;
@@ -14,8 +15,14 @@ public static class WebExtensions
     private const string SceneCookie = "lw-scene";
     private const string SceneItem = "lw-scene";
 
-    public static IServiceCollection AddLoggingwayWeb(this IServiceCollection services)
+    public static IServiceCollection AddLoggingwayWeb(this IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
     {
+        // The sign-in cookie and antiforgery tokens are encrypted with this key ring. The default location is per OS user and
+        // the service account may have no home, so keep it on disk next to the app or restarts sign everyone out
+        var keysPath = configuration["DataProtection:KeysPath"] ?? Path.Combine(environment.ContentRootPath, "keys");
+        services.AddDataProtection()
+            .SetApplicationName("LoggingWay")
+            .PersistKeysToFileSystem(new DirectoryInfo(keysPath));
         services.AddRazorComponents();
         services.AddAuthentication().AddWebCookie();
         services.AddHttpContextAccessor();

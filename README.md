@@ -57,8 +57,8 @@ and cached in memory; encounters uploaded before the MessagePack format only sho
 Game names, icons and the loading screen backgrounds are read from the game files through Lumina, so `Lumina:GameDataPath` must point at a game install's `sqpack` folder.
 
 Visitors sign in with XivAuth through `GET /web/login`, which reuses the plugin's `auth/xivauth/callback` (no extra redirect URI to register) and ends with a cookie.
-The cookie is protected with ASP.NET Core data protection: when running in a container or on several instances, persist the key ring
-(`AddDataProtection().PersistKeysTo...`) or everyone is signed out on restart.
+The cookie is protected with ASP.NET Core data protection. The key ring is kept in `keys/` under the content root, or in `DataProtection:KeysPath`
+when set: it must survive restarts and deploys (a container needs a volume there, several instances must share it) or everyone is signed out.
 
 Leaderboards, profiles and encounter reports are public. A character's recent pulls (wipes included) are only listed to its owner.
 
