@@ -15,7 +15,7 @@ public static class FormResults
         return Results.Redirect(QueryHelpers.AddQueryString(basePath, kept.Append(KeyValuePair.Create("msg", (string?)message))));
     }
 
-    // Only ever bounce back to a path on this site, same rule as the sign in return url
+    // Only ever bounce back to a path on this site
     public static string LocalPath(string? url, string fallback) =>
         url is { Length: > 0 } u && u.StartsWith('/') && !u.StartsWith("//") && !u.StartsWith("/\\") ? u : fallback;
 

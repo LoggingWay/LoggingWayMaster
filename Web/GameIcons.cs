@@ -15,11 +15,21 @@ public static class GameIcons
     // Lazy, static fields initialise in order and the CRC table further down must exist first
     private static readonly Lazy<byte[]> Blank = new(() => EncodePng(1, 1, [0, 0, 0, 0], alpha: true));
 
-    public static IResult Get(uint iconId, GameData gameData, IMemoryCache cache, HttpResponse response)
+    // Ids come straight from the URL, so the cache is capped in bytes. Each entry counts at least 1 KB, misses included
+    private static readonly MemoryCache Cache = new(new MemoryCacheOptions { SizeLimit = 256L * 1024 * 1024 });
+
+    private static byte[]? Cached(string key, Func<byte[]?> create) => Cache.GetOrCreate(key, entry =>
     {
-        var png = cache.GetOrCreate($"web:icon:{iconId}", entry =>
+        entry.SlidingExpiration = TimeSpan.FromHours(1);
+        var png = create();
+        entry.Size = Math.Max(png?.Length ?? 0, 1024);
+        return png;
+    });
+
+    public static IResult Get(uint iconId, GameData gameData, HttpResponse response)
+    {
+        var png = Cached($"icon:{iconId}", () =>
         {
-            entry.SlidingExpiration = TimeSpan.FromHours(1);
             var folder = iconId / 1000 * 1000;
             var tex = iconId == 0 ? null
                 : gameData.GetFile<TexFile>($"ui/icon/{folder:000000}/{iconId:000000}_hr1.tex")
@@ -36,11 +46,10 @@ public static class GameIcons
     public static int SceneCount(GameData gameData) => gameData.GetExcelSheet<Lumina.Excel.Sheets.LoadingImage>()!.Count - 1;
     public static string SceneUrl(int index) => $"/web/scene/{index}.png";
 
-    public static IResult GetScene(int index, GameData gameData, IMemoryCache cache, HttpResponse response)
+    public static IResult GetScene(int index, GameData gameData, HttpResponse response)
     {
-        var png = cache.GetOrCreate($"web:scene:{index}", entry =>
+        var png = Cached($"scene:{index}", () =>
         {
-            entry.SlidingExpiration = TimeSpan.FromHours(1);
             if (!gameData.GetExcelSheet<Lumina.Excel.Sheets.LoadingImage>()!.TryGetRow((uint)index, out var row))
                 return null;
             var tex = gameData.GetFile<TexFile>($"ui/loadingimage/{row.FileName.ExtractText()}_hr1.tex");

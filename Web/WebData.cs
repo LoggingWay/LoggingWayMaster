@@ -34,7 +34,9 @@ public sealed class EncounterReport
     public required EncounterOutcome Outcome { get; init; }
     public required DateTime At { get; init; }
     public required double Duration { get; init; }
+    // Anonymous when the character's owner keeps their rankings private from this viewer
     public required CharacterRef Character { get; init; }
+    public long? CharacterId { get; init; }
     public required Guid UploadedBy { get; init; }
     public bool UploaderBanned { get; init; }
     // The uploader's ParsesVisibility
@@ -58,7 +60,7 @@ public sealed class EncounterReport
 
     public bool Clear => Outcome == EncounterOutcome.Clear;
     // Same rule as Rankings.RankableStats
-    public bool Rankable => Clear && PScore is not null && Character.Id is not null && !UploaderBanned;
+    public bool Rankable => Clear && PScore is not null && CharacterId is not null && !UploaderBanned;
     public double Percentile => Rank > 0 ? Fmt.Percentile(Rank, Total) : 0;
 }
 
@@ -318,6 +320,7 @@ public sealed class WebData(LoggingwayDbContext db, EncounterAnalyzer analyzer, 
                 s.Encounter.CfcId, s.Encounter.Outcome, s.Encounter.UploadedAt, s.Encounter.UploadedBy, UploaderBanned = s.Encounter.Uploader.Banned,
                 s.Encounter.Uploader.Settings.ParsesVisibility,
                 CharacterOwner = s.Character!.UserId, CharacterVisibility = (Visibility?)s.Character.User!.Settings.ProfileVisibility,
+                CharacterRankings = (Visibility?)s.Character.User!.Settings.RankingsVisibility,
                 s.Character, s.PlayerName, s.JobId, s.TotalDamage, s.TotalHealing, s.TotalHits, s.TotalCrits, s.TotalDirectHits, s.DurationSeconds, s.PScore,
             })
             .FirstOrDefaultAsync(ct);
@@ -327,6 +330,8 @@ public sealed class WebData(LoggingwayDbContext db, EncounterAnalyzer analyzer, 
         var analysis = await analyzer.GetAsync(encounterId,
             () => db.Encounters.Where(e => e.Id == encounterId).Select(e => e.Payload).FirstAsync(ct));
         var duration = stat.DurationSeconds;
+        // Same rule as the leaderboards, the score and ranks stay but they cannot be traced back to the name
+        var anonymous = stat.Character is not null && !Privacy.CanSee(stat.CharacterRankings ?? Visibility.Public, stat.CharacterOwner, viewer);
         return new EncounterReport
         {
             EncounterId = encounterId,
@@ -335,11 +340,13 @@ public sealed class WebData(LoggingwayDbContext db, EncounterAnalyzer analyzer, 
             Outcome = stat.Outcome,
             At = analysis.StartedAt ?? stat.UploadedAt,
             Duration = duration,
-            Character = stat.Character is { } c ? CharacterRef.From(c) : new CharacterRef(null, stat.PlayerName, "", "", null, null),
+            Character = anonymous ? Privacy.Anonymous
+                : stat.Character is { } c ? CharacterRef.From(c) : new CharacterRef(null, stat.PlayerName, "", "", null, null),
+            CharacterId = stat.Character?.Id,
             UploadedBy = stat.UploadedBy,
             UploaderBanned = stat.UploaderBanned,
             Visibility = stat.ParsesVisibility,
-            CharacterLinked = stat.Character is not null && Privacy.CanSee(stat.CharacterVisibility ?? Visibility.Public, stat.CharacterOwner, viewer),
+            CharacterLinked = stat.Character is not null && !anonymous && Privacy.CanSee(stat.CharacterVisibility ?? Visibility.Public, stat.CharacterOwner, viewer),
             PScore = stat.PScore,
             TotalDamage = stat.TotalDamage,
             Dps = Dps(stat.TotalDamage, duration),
@@ -356,7 +363,7 @@ public sealed class WebData(LoggingwayDbContext db, EncounterAnalyzer analyzer, 
     {
         if (!report.Rankable)
             return;
-        var (characterId, jobId, score, cfcId) = (report.Character.Id!.Value, (int)report.JobId, report.PScore!.Value, (int)report.CfcId);
+        var (characterId, jobId, score, cfcId) = (report.CharacterId!.Value, (int)report.JobId, report.PScore!.Value, (int)report.CfcId);
         (report.Rank, report.Total) = await Rankings.PlaceAsync(db, characterId, jobId, score, cfcId, jobId, ct);
         (report.GlobalRank, report.GlobalTotal) = await Rankings.PlaceAsync(db, characterId, jobId, score, cfcId, null, ct);
     }

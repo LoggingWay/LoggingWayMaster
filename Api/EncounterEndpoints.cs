@@ -85,9 +85,7 @@ public static class EncounterEndpoints
         });
     }
 
-    // Processing is cheap enough to do inline, so the "job" is done by the time we reply and its id is the encounter id.
-    // The plugin still goes through jobs/{id}, which keeps the door open for a real queue later.
-    // The body arrives brotli compressed, the request decompression middleware has already undone it here
+    // Processed inline, so the job is done by the time we reply and its id is the encounter id
     private static async Task<IResult> SubmitEncounter(HttpRequest request, ClaimsPrincipal principal, LoggingwayDbContext db, GameData gameData, CancellationToken ct)
     {
         var userId = principal.UserId();
@@ -157,8 +155,7 @@ public static class EncounterEndpoints
         return existing is null ? null : NewEncounter(existing.Id, existing.UploadedAt);
     }
 
-    // Null once the body goes over limit. The decompressed bytes are counted here rather than trusting
-    // the size limit to survive the decompression middleware
+    // Null once the decompressed body goes over limit
     internal static async Task<byte[]?> ReadBodyAsync(Stream body, int limit, CancellationToken ct)
     {
         using var buffer = new MemoryStream();

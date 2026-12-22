@@ -214,7 +214,7 @@ public static class PScore
             {
                 foreach (var id in rateStatuses)
                 {
-                    // Kept from the original: Devilment only counts once on actions that are also guaranteed crits
+                    // Devilment only counts once on actions that are also guaranteed crits
                     if (id == Devilment && GuaranteedCriticalHit.Contains(name))
                         continue;
                     localBuffs *= DirectHitRateBuffs.GetValueOrDefault(id, 1.0);
@@ -245,7 +245,9 @@ public static class PScore
             total += Math.Round(1000.0 * potency * (magic ? internalMagical : internalPhysical) * characterMultiplier / baseline.Value) / 1000d;
         }
 
-        return durationSeconds > 0 ? 2.5 * total / durationSeconds : 0;
+        // Stats the formula cannot make sense of (a zero multiplier) give no score rather than one that tops every board
+        var score = durationSeconds > 0 ? 2.5 * total / durationSeconds : 0;
+        return double.IsFinite(score) ? score : null;
     }
 
     // Job attribute modifier of the job's main stat, the one attack power is derived from. 0 when the job has none

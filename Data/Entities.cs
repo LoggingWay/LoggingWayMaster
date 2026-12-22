@@ -6,7 +6,7 @@ public class User
 {
     public Guid Id { get; set; } // XivAuth user id
     public bool Banned { get; set; }
-    // Opens the admin panel. Never granted by the app, promote with SQL: UPDATE users SET is_admin = true WHERE id = '...'
+    // Opens the admin panel. The first admin is promoted with SQL (see README), the others from the panel
     public bool IsAdmin { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public UserSettings Settings { get; set; } = new();

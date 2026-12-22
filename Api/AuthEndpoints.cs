@@ -1,5 +1,6 @@
 using LoggingWayMaster.Auth;
 using LoggingWayMaster.Data;
+using LoggingWayMaster.Web;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.WebUtilities;
@@ -140,7 +141,7 @@ public static class AuthEndpoints
     private static IResult WebLogin([FromQuery(Name = "return")] string? returnUrl, IMemoryCache cache, XivAuthClient xivAuth)
     {
         var serverState = SessionService.RandomToken();
-        cache.Set(WebPendingKey(serverState), new PendingWebLogin(LocalPath(returnUrl)), PendingLifetime);
+        cache.Set(WebPendingKey(serverState), new PendingWebLogin(FormResults.LocalPath(returnUrl, "/")), PendingLifetime);
         return Results.Redirect(xivAuth.BuildAuthorizeUri(serverState));
     }
 
@@ -175,10 +176,6 @@ public static class AuthEndpoints
         await http.SignOutAsync(WebAuth.Scheme);
         return Results.Redirect("/");
     }
-
-    // Only ever bounce back to a path on this site
-    private static string LocalPath(string? url) =>
-        url is { Length: > 0 } u && u.StartsWith('/') && !u.StartsWith("//") && !u.StartsWith("/\\") ? u : "/";
 
     private static async Task<IResult> Refresh(RefreshRequest body, SessionService sessions, CancellationToken ct)
     {

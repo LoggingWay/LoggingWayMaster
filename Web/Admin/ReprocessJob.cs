@@ -67,7 +67,7 @@ public sealed class ReprocessJob(IServiceScopeFactory scopes, GameData gameData,
                 int changed = 0, skipped = 0, failed = 0;
                 foreach (var encounter in batch)
                 {
-                    switch (Reprocess(encounter, gameData))
+                    switch (Reprocess(encounter, gameData, logger))
                     {
                         case ReprocessResult.Changed: changed++; break;
                         case ReprocessResult.Unsupported: skipped++; break;
@@ -112,7 +112,7 @@ public sealed class ReprocessJob(IServiceScopeFactory scopes, GameData gameData,
     public enum ReprocessResult { Unchanged, Changed, Unsupported, Failed }
 
     // The encounter must have its PlayerStats loaded. Only touches the entity, the caller saves
-    public static ReprocessResult Reprocess(Data.Encounter encounter, GameData gameData)
+    public static ReprocessResult Reprocess(Data.Encounter encounter, GameData gameData, Microsoft.Extensions.Logging.ILogger logger)
     {
         var stat = encounter.PlayerStats.OrderBy(s => s.Id).FirstOrDefault();
         if (stat is null || EncounterProcessing.TryRead(encounter.Payload) is not { } upload)
@@ -127,6 +127,7 @@ public sealed class ReprocessJob(IServiceScopeFactory scopes, GameData gameData,
         // A payload the current code chokes on should not stop the rest of the run
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            logger.LogWarning(ex, "Reprocessing encounter {EncounterId} failed", encounter.Id);
             return ReprocessResult.Failed;
         }
     }

@@ -60,7 +60,8 @@ Visitors sign in with XivAuth through `GET /web/login`, which reuses the plugin'
 The cookie is protected with ASP.NET Core data protection. The key ring is kept in `keys/` under the content root, or in `DataProtection:KeysPath`
 when set: it must survive restarts and deploys (a container needs a volume there, several instances must share it) or everyone is signed out.
 
-Leaderboards, profiles and encounter reports are public. A character's recent pulls (wipes included) are only listed to its owner.
+Leaderboards, profiles and encounter reports are public unless their owner makes them private on `/settings`. Private rankings still rank,
+but show as Anonymous to everyone but the owner, encounter reports included (admins still see the name there). A character's wipes are only listed to its owner.
 
 ## Admin panel
 `/admin` (dashboard, users, encounters, maintenance, audit log) is only reachable by users with `is_admin`, everyone else gets a 404.

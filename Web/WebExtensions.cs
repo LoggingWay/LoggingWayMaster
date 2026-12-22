@@ -17,8 +17,7 @@ public static class WebExtensions
 
     public static IServiceCollection AddLoggingwayWeb(this IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
     {
-        // The sign-in cookie and antiforgery tokens are encrypted with this key ring. The default location is per OS user and
-        // the service account may have no home, so keep it on disk next to the app or restarts sign everyone out
+        // Encrypts the sign-in cookie and antiforgery tokens, losing it signs everyone out
         var keysPath = configuration["DataProtection:KeysPath"] ?? Path.Combine(environment.ContentRootPath, "keys");
         services.AddDataProtection()
             .SetApplicationName("LoggingWay")

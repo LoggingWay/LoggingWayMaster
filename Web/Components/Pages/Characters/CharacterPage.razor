@@ -184,6 +184,9 @@
             activityFrom = sunday.AddDays(1 - ActivityWeeks * 7);
             activity = await Data.ActivityAsync(Id, activityFrom.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), !wipes, ct);
             recent = await Data.RecentPullsAsync(Id, 30, !wipes, user, ct);
+            // Their reports carry the score, linking them from here would put the name back on it
+            if (rankingsHidden)
+                recent = recent.Select(p => p with { EncounterId = null }).ToList();
         }
         loaded = true;
     }

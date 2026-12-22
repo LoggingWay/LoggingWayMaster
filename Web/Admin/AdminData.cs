@@ -30,7 +30,7 @@ public sealed record AdminPage<T>(IReadOnlyList<T> Rows, int Total, int Page, in
 
 public sealed record EncounterFilter(int? CfcId, EncounterOutcome? Outcome, Guid? UserId, long? CharacterId);
 
-// The queries behind the admin pages. Unlike WebData nothing here is cached, admins want to see their changes right away
+// The queries behind the admin pages, never cached
 public sealed class AdminData(LoggingwayDbContext db)
 {
     public const int PageSize = 50;

@@ -13,7 +13,7 @@ public static class AdminLog
 }
 
 // What the admin pages post to. Every action is a plain form post (antiforgery checked, since they all bind [FromForm])
-// that redirects back to the page it came from with a message, so the pages stay static SSR without any script.
+// that redirects back to the page it came from with a message.
 // Anyone who is not a signed in admin gets a 404, the panel does not advertise itself
 public static class AdminEndpoints
 {
@@ -156,14 +156,14 @@ public static class AdminEndpoints
     }
 
     private static async Task<IResult> ReprocessEncounter(long id, [FromForm(Name = "return")] string? returnUrl,
-        WebSession session, LoggingwayDbContext db, GameData gameData, IMemoryCache cache, CancellationToken ct)
+        WebSession session, LoggingwayDbContext db, GameData gameData, IMemoryCache cache, ILogger<ReprocessJob> logger, CancellationToken ct)
     {
         var encounter = await db.Encounters.Include(e => e.PlayerStats).FirstOrDefaultAsync(e => e.Id == id, ct);
         if (encounter is null)
             return Back(returnUrl, "No such encounter.");
 
         var before = encounter.PlayerStats.OrderBy(s => s.Id).FirstOrDefault()?.PScore;
-        var result = ReprocessJob.Reprocess(encounter, gameData);
+        var result = ReprocessJob.Reprocess(encounter, gameData, logger);
         var after = encounter.PlayerStats.OrderBy(s => s.Id).FirstOrDefault()?.PScore;
         var message = result switch
         {
@@ -229,7 +229,7 @@ public static class AdminEndpoints
         return Back(returnUrl, $"{count} expired {(count == 1 ? "session" : "sessions")} deleted.");
     }
 
-    // Home page data, report analyses, game icons... Also drops sign ins in progress, those visitors have to start again
+    // Home page data, report analyses... Also drops sign ins in progress, those visitors have to start again
     private static async Task<IResult> ClearCache([FromForm(Name = "return")] string? returnUrl, WebSession session, LoggingwayDbContext db, IMemoryCache cache, CancellationToken ct)
     {
         if (cache is MemoryCache memory)

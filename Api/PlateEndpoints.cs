@@ -28,8 +28,7 @@ public static class PlateEndpoints
             .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBytes));
     }
 
-    // Multipart with a "plate" part (AdventurePlateUpload, MessagePack) and a "portrait" part (WebP). The plate part has
-    // no file name, so the form reader would turn it into a string: the sections are read by hand instead.
+    // Multipart with a "plate" part (AdventurePlateUpload, MessagePack) and a "portrait" part (WebP).
     // Replaces the character's previous plate, unless that one was captured later
     private static async Task<IResult> UploadPlate(HttpRequest request, ClaimsPrincipal principal, LoggingwayDbContext db, GameData gameData, CancellationToken ct)
     {

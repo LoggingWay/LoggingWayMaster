@@ -5,12 +5,8 @@ using System.Threading.RateLimiting;
 
 namespace LoggingWayMaster.Api;
 
-// Limits are sized around how the plugin behaves, so a normal client never sees a 429:
-// - its upload queue sends one pull at a time, but flushes a whole backlog back to back after an outage.
-//   Uploads get a burst for that backlog, then queue for a token rather than fail, since the plugin answers
-//   a 429 with a chat error and a 30s+ backoff
-// - it polls jobs/{id} every second after a clear, and the rankings card fetches the stats of every listed encounter
-// - it only goes through auth when logging in, enrolling, or refreshing its access token every ~15 minutes
+// Sized so a normal plugin never sees a 429: uploads burst for a backlog flushed after an outage, reads cover
+// polling jobs/{id} every second and the rankings card, auth covers login, enroll and the ~15 minute token refresh
 public static class RateLimits
 {
     public const string Auth = "auth";
