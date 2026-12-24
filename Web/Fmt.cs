@@ -53,6 +53,19 @@ public static class Fmt
         _ => "p-grey",
     };
 
+    // The same bands and app.css's accent as hex, for what CSS does not reach (link embeds)
+    public const string Accent = "#8b7bff";
+    public static string ParseColor(double percentile) => ParseClass(percentile) switch
+    {
+        "p-gold" => "#e5cc80",
+        "p-pink" => "#e268a8",
+        "p-orange" => "#ff8000",
+        "p-purple" => "#b35cff",
+        "p-blue" => "#3b8cff",
+        "p-green" => "#1eff00",
+        _ => "#9d9d9d",
+    };
+
     public static double Percentile(long rank, long total) =>
         total <= 1 ? 100 : Math.Floor(100.0 * (total - rank) / (total - 1));
 }

@@ -23,6 +23,8 @@
 }
 
 <PageTitle>@duty.ShortName leaderboard · LoggingWay</PageTitle>
+<Embed Title="@($"{duty.Name} leaderboard")" Image="@(duty.Id > 0 ? duty.Banner : null)" LargeImage="true"
+       Description="@($"{Fmt.N0(total)} ranked {(jobFilter is null ? "" : Game.Job(jobFilter.Value).Name + " ")}parses" + (rows.Count > 0 ? $" · #1 {rows[0].Character.Name}, {Game.Job(rows[0].JobId).Abbreviation} {Fmt.N1(rows[0].PScore)}" : ""))" />
 
 <div class="with-sidebar">
     <aside class="sidebar">

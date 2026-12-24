@@ -1,0 +1,24 @@
+@* Holds back the first streamed chunk until the For task is done, for the head tags of streaming pages:
+   link preview crawlers only read that chunk, they never run the script applying the later ones *@
+@attribute [StreamRendering(false)]
+@typeparam T
+
+@if (done)
+{
+    @ChildContent(result!)
+}
+
+@code {
+    [Parameter, EditorRequired] public Task<T> For { get; set; } = default!;
+    [Parameter, EditorRequired] public RenderFragment<T> ChildContent { get; set; } = default!;
+
+    private bool done;
+    private T? result;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        done = false;
+        result = await For;
+        done = true;
+    }
+}

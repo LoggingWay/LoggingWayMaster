@@ -23,6 +23,8 @@
 }
 
 <PageTitle>@character.Name · LoggingWay</PageTitle>
+<Embed Title="@character.Name" Description="@EmbedDescription(avgPercentile)" Image="@plate?.Portrait.Url"
+       Color="@(bests.Count > 0 ? Fmt.ParseColor(avgPercentile) : Fmt.Accent)" />
 
 @if (PrivacyNote is { } note)
 {
@@ -196,6 +198,23 @@
     {
         var matching = clears.Where(c => Game.Duty(c.CfcId).Name == duty.Name).ToList();
         return matching.Count == 0 ? null : new DutyClear(duty.Id, matching.Min(c => c.First), matching.Sum(c => c.Kills));
+    }
+
+    // World · job · clears of the current tier · best perf. average
+    private string EmbedDescription(double avgPercentile)
+    {
+        var parts = new List<string> { $"{character!.World} ({character.DataCenter})" };
+        if (mainJob is { } job)
+            parts.Add(Game.Job(job).Name);
+        var tier = Game.CurrentTier;
+        if (tier.Floors.Count > 0)
+            parts.Add($"{tier.Name} {tier.Floors.Count(f => ClearOf(f) is not null)}/{tier.Floors.Count}");
+        var ultimates = Game.Ultimates.Where(u => ClearOf(u) is not null).Select(u => u.ShortName).ToList();
+        if (ultimates.Count > 0)
+            parts.Add(string.Join(" ", ultimates));
+        if (bests.Count > 0)
+            parts.Add($"Best perf. average {avgPercentile.ToString("0", System.Globalization.CultureInfo.InvariantCulture)}");
+        return string.Join(" · ", parts);
     }
 
     private string TabHref(string tab) => tab == "profile" ? $"/characters/{Id}" : $"/characters/{Id}/{tab}";

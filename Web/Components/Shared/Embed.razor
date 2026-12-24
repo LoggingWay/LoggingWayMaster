@@ -1,0 +1,34 @@
+@* Open Graph tags, what Discord and other link previews read. One per page, the last HeadContent rendered wins *@
+@inject NavigationManager Nav
+
+<HeadContent>
+    <meta property="og:site_name" content="LoggingWay" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="@Nav.Uri" />
+    <meta property="og:title" content="@Title" />
+    @if (Description is not null)
+    {
+        <meta name="description" content="@Description" />
+        <meta property="og:description" content="@Description" />
+    }
+    @if (Image is not null)
+    {
+        @* Crawlers need absolute urls *@
+        <meta property="og:image" content="@Nav.ToAbsoluteUri(Image)" />
+        @if (LargeImage)
+        {
+            <meta name="twitter:card" content="summary_large_image" />
+        }
+    }
+    @* Discord colours the embed's side bar with it *@
+    <meta name="theme-color" content="@Color" />
+</HeadContent>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public string? Description { get; set; }
+    [Parameter] public string? Image { get; set; }
+    // Shown full width under the text instead of a thumbnail beside it
+    [Parameter] public bool LargeImage { get; set; }
+    [Parameter] public string Color { get; set; } = Fmt.Accent;
+}

@@ -6,6 +6,19 @@
 @inject GameInfo Game
 @inject NavigationManager Nav
 
+@if (reportTask is not null)
+{
+    <Awaited For="reportTask" Context="r">
+        @if (r is not null)
+        {
+            var d = Game.Duty(r.CfcId);
+            <PageTitle>@r.Character.Name · @d.ShortName @(r.Clear ? r.PScore is { } s ? Fmt.N1(s) : "clear" : "wipe") · LoggingWay</PageTitle>
+            <Embed Title="@($"{r.Character.Name} · {d.Name}")" Image="@(d.Id > 0 ? d.Banner : null)" LargeImage="true"
+                   Description="@EmbedDescription(r)" Color="@(r.Clear ? "#59d47a" : "#ff5a5a")" />
+        }
+    </Awaited>
+}
+
 @if (!loaded)
 {
     return;
@@ -21,8 +34,6 @@
     var job = Game.Job(report.JobId);
     var tab = Tabs.Any(t => t.Slug == Tab) ? Tab! : "overview";
 }
-
-<PageTitle>@report.Character.Name · @duty.ShortName @(report.Clear ? report.PScore is { } s ? Fmt.N1(s) : "clear" : "wipe") · LoggingWay</PageTitle>
 
 <div class="report-head" style="--banner:url('@duty.Banner')">
     <div class="report-id">
@@ -175,6 +186,7 @@
         [("overview", "Overview"), ("abilities", "Abilities"), ("timeline", "Timeline"), ("pscore", "PScore")];
 
     private bool loaded;
+    private Task<EncounterReport?>? reportTask;
     private EncounterReport? report;
     private bool ranksLoaded;
     private WebUser? user;
@@ -184,8 +196,9 @@
         var ct = HttpContext?.RequestAborted ?? default;
         loaded = false;
         ranksLoaded = false;
-        user = await Session.GetUserAsync();
-        report = await Data.ReportAsync(Id, user, ct);
+        // Started before the first render, the head tags hold the first chunk back for it
+        reportTask = LoadAsync(ct);
+        report = await reportTask;
         loaded = true;
         if (report is null)
         {
@@ -196,6 +209,22 @@
         StateHasChanged();
         await Data.LoadRanksAsync(report, ct);
         ranksLoaded = true;
+    }
+
+    private async Task<EncounterReport?> LoadAsync(CancellationToken ct)
+    {
+        user = await Session.GetUserAsync();
+        return await Data.ReportAsync(Id, user, ct);
+    }
+
+    // Job · clear or wipe and when · score · DPS. No ranks, they come later in the stream
+    private string EmbedDescription(EncounterReport r)
+    {
+        var parts = new List<string> { Game.Job(r.JobId).Name, $"{(r.Clear ? "Clear in" : "Wipe at")} {Fmt.Time(r.Duration)}" };
+        if (r.Clear && r.PScore is { } score)
+            parts.Add($"PScore {Fmt.N1(score)}");
+        parts.Add($"{Fmt.N0(r.Dps)} DPS");
+        return string.Join(" · ", parts);
     }
 
     private static string TabHref(long id, string tab) => tab == "overview" ? $"/encounters/{id}" : $"/encounters/{id}/{tab}";
